@@ -290,7 +290,7 @@
   F.sheets.muscle = sh => {
     const st = S(); const m = sh.m; const fat = F.fatigue(); const rec = 100 - (fat[m] || 0);
     let eta = null;
-    if (rec < 90) for (let hh = 3; hh <= 120; hh += 3) { const f = E.muscleFatigue(st.sessions, Date.now() + hh * 36e5, st.health, st.cardio, st.profile)[m] || 0; if (100 - f >= 90) { eta = hh; break; } }
+    if (rec < 90) for (let hh = 3; hh <= 120; hh += 3) { const f = E.muscleFatigue(st.sessions, Date.now() + hh * 36e5, st.health, st.cardio, st.profile, { load48: F.load48() })[m] || 0; if (100 - f >= 90) { eta = hh; break; } }
     const since = Date.now() - 7 * 864e5; const hits = [];
     st.sessions.filter(s => s.date >= since).forEach(s => s.items.forEach(it => { const e = E.ex(it.exId); if (!e) return; const inv = E.involvement(e)[m]; const n = it.sets.filter(x => x.done).length; if (inv && n) hits.push({ t: s.date, name: e.n, sets: n, eff: n * inv }); }));
     st.cardio.filter(c => c.start >= since).forEach(c => { const v = N.cardioMuscleSets(c, st.profile)[m]; if (v > 0.2) hits.push({ t: c.start, name: N.CARDIO[c.type].label + ' · ' + c.min + ' min', sets: null, eff: v }); });
@@ -302,6 +302,8 @@
     let h = '<div class="row between"><h2>' + esc(F.mLabel(m)) + '</h2><span class="num" style="font-size:30px;color:' + col + '">' + rec + '%</span></div>';
     h += '<div class="small muted">' + (subs.length ? 'Includes: ' + esc(subs.join(', ')) + '. ' : '') + (rec >= 90 ? 'Fully recovered — ready for hard training.' : 'Recovered enough for heavy work ' + (eta ? 'in about ' + (eta < 24 ? eta + ' h' : Math.round(eta / 24 * 10) / 10 + ' days') : 'in 4+ days') + '.') + '</div>';
     h += '<div class="bar fresh" style="margin:10px 0 14px;height:8px"><i style="width:' + rec + '%;background:' + col + '"></i></div>';
+    { const d = E.muscleFatigue(st.sessions, Date.now(), st.health, st.cardio, st.profile, { load48: F.load48(), detail: true }).src[m] || {}; const tot = (d.lift || 0) + (d.cardio || 0) + (d.walk || 0);
+      if (tot > 0.05 && rec < 97) { const pc = v => Math.round(100 * v / tot); h += '<div class="small muted" style="margin:-6px 0 12px">Fatigue from: ' + [['🏋️ lifting', d.lift], ['🏃 cardio', d.cardio], ['🚶 extra walking', d.walk]].filter(x => x[1] / tot >= 0.05).map(x => x[0] + ' ' + pc(x[1]) + '%').join(' · ') + '</div>'; } }
     h += '<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><div class="num">' + (Math.round(wk * 10) / 10) + '</div><div class="lbl">Hard sets, 7 days</div></div><div class="stat"><div class="num">' + g[0] + '–' + g[1] + '</div><div class="lbl">Weekly target</div></div></div>';
     h += '<div class="tiny muted" style="margin:14px 0 4px;font-weight:700;letter-spacing:.08em">TRAINED RECENTLY</div>' + (hits.length ? hits.slice(0, 6).map(x => '<div class="li small"><span class="muted" style="width:84px">' + F.fmtDate(x.t) + '</span><span class="grow">' + esc(x.name) + '</span><span class="muted">' + (x.sets ? x.sets + ' sets' : 'cardio') + '</span></div>').join('') : '<div class="small muted">Nothing in the last 7 days.</div>');
     h += '<div class="tiny muted" style="margin:14px 0 4px;font-weight:700;letter-spacing:.08em">GOOD EXERCISES FOR IT</div>' + sugg.map(e => '<button class="exrow" data-a="ex" data-id="' + e.id + '">' + F.thumb(e.id) + '<div class="grow"><div class="nm ellipsis">' + esc(e.n) + '</div><div class="sub ellipsis">' + esc(F.topSubs(e, 2)) + '</div></div></button>').join('');

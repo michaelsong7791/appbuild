@@ -31,7 +31,7 @@
   function compute(st) {
     const p = st.profile, plan = st.plan; if (!p || !plan) return null;
     const now = Date.now(); const today0 = E().startOfDay(now);
-    const key = [today0, Math.floor(now / (30 * 60e3)), st.sessions.length, (st.cardio || []).length, plan.created, plan.seed, JSON.stringify(p.days), p.perWeek, p.smartSched, p.cardioTarget, p.experience, (st.health || {}).at, plan.days.map(d => d.items.length).join()].join('|');
+    const key = [today0, Math.floor(now / (30 * 60e3)), st.sessions.length, (st.cardio || []).length, plan.created, plan.seed, JSON.stringify(p.days), p.perWeek, p.smartSched, p.cardioTarget, p.experience, (st.health || {}).at, ((st.cardio || []).slice(-1)[0] || {}).end, plan.days.map(d => d.items.length).join()].join('|');
     if (cache.key === key) return cache.val;
 
     const avail = new Set(p.days || []);
@@ -48,6 +48,7 @@
       cardioPlan.forEach(t => simCardio.push({ type: preferredCardio(st), start: t, end: t + 35 * 60e3, min: 35, rpe: 5, sim: true }));
       const ld = Object.assign({}, lastDone); let prevIdx = lastIdx; const liftSet = new Set(liftDays);
       const days = [];
+      const remainAvailCount = kk => { let n = 0; const wk1 = E().startOfWeek(today0 + kk * DAY) + 7 * DAY; for (let j = kk; j < 7 && today0 + j * DAY < wk1; j++) if (avail.has(new Date(today0 + j * DAY).getDay())) n++; return n; };
       for (let k = 0; k < 7; k++) {
         const d0 = today0 + k * DAY; const dow = new Date(d0).getDay();
         const evalT = k === 0 ? Math.max(now, d0 + 7 * H) : d0 + 17.5 * H;
@@ -62,7 +63,13 @@
         if (need <= 0) { entry.kind = 'rest'; entry.reason = 'Weekly target of ' + perWeek + ' already reached'; days.push(entry); continue; }
         let consec = 0; for (let j = 1; j <= maxConsec; j++) if (liftSet.has(d0 - j * DAY)) consec++; else break;
         if (consec >= maxConsec) { entry.kind = 'rest'; entry.reason = consec + ' lifting days in a row — recovery day'; days.push(entry); continue; }
-        const fat = E().muscleFatigue(sim, evalT, st.health, simCardio, p, { load48: simCardio.filter(c => c.start > evalT - 48 * H && c.start < evalT).reduce((a, c) => a + window.Energy.cardioLoad(c, p, st.health), 0) });
+        const l48 = window.Recovery.load48(Object.assign({}, st, { sessions: sim, cardio: simCardio }), evalT);
+        // Whole-body readiness gate (today only — sleep/HRV for future days aren't known yet)
+        if (k === 0) {
+          const sys = E().readiness(st.health, { load48: l48 }).score;
+          if (sys < 45 && remainAvailCount(k) > need) { entry.kind = 'rest'; entry.reason = 'Whole-body readiness is low (' + sys + ') — recovery day; your lifts move later in the week'; days.push(entry); continue; }
+        }
+        const fat = E().muscleFatigue(sim, evalT, st.health, simCardio, p, { load48: l48 });
         const order = [...Array(nT).keys()].sort((x, y) => (ld[x] || 0) - (ld[y] || 0));
         const evals = order.map(i => Object.assign({ i }, readinessFor(plan.days[i], fat)));
         const okFn = r => r.worst >= 72 && r.score >= 80;

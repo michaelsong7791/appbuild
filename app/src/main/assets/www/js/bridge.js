@@ -32,7 +32,7 @@
       switch (method) {
         case 'hc.status': return ok({ status: 'available', granted: localStorage.getItem('mock.hc') === '1' });
         case 'hc.requestPermissions': localStorage.setItem('mock.hc', '1'); return ok({ granted: true });
-        case 'hc.readRecovery': return ok({ sleepH: 6.9, restingHr: 54, restingHrBase: 52, hrv: 61, hrvBase: 64, steps: 7421 });
+        case 'hc.readRecovery': return ok({ stepsDaily: Array.from({ length: 30 }, (_, k) => [new Date(new Date().setHours(0, 0, 0, 0)).getTime() - (30 - k) * 864e5, 6500 + (k % 5) * 500]), stepsHourly: Array.from({ length: 12 }, (_, k) => [new Date(new Date().setHours(0, 0, 0, 0)).getTime() - 864e5 + (8 + k) * 36e5, 1700]), sleepH: 6.9, restingHr: 54, restingHrBase: 52, hrv: 61, hrvBase: 64, steps: 7421 });
         case 'hc.readHeartRate': return ok({ samples: [] });
         case 'hc.writeWorkout': case 'hc.writeCardio': case 'hc.writeBody': return ok({ ok: true });
         case 'hc.readSessions': return ok({ sessions: [{ id: 'm1', type: 'run', start: Date.now() - 26 * 3600e3, end: Date.now() - 26 * 3600e3 + 42 * 60e3, distM: 7600, hrAvg: 151, hrMax: 172, kcal: 520, title: 'Morning run' }] });

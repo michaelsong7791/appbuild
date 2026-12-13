@@ -77,7 +77,7 @@
   F.dayMuscles = day => { const v = {}; day.items.forEach(it => { const e = E.ex(it.exId); if (!e) return; const inv = E.involvement(e); for (const m in inv) v[m] = (v[m] || 0) + inv[m] * it.sets; }); const mx = Math.max(1, ...Object.values(v)); for (const m in v) v[m] = Math.max(0.25, v[m] / mx); return v; };
   F.repUnit = (exId, it) => { if (it && it.unit) return it.unit; const e = E.ex(exId); return e && e.f === 'stat' ? 'sec' : 'reps'; };
   F.dayMinutes = day => Math.round(day.items.reduce((a, it) => a + E.itemMinutes(it), 0));
-  F.load48 = () => (S.cardio || []).filter(c => c.start > Date.now() - 48 * 3600e3).reduce((a, c) => a + window.Energy.cardioLoad(c, S.profile, S.health), 0);
+  F.load48 = () => window.Recovery ? window.Recovery.load48(S) : 0;
   F.fatigue = () => E.muscleFatigue(S.sessions.concat(S.active ? [S.active] : []), Date.now(), S.health, S.cardio, S.profile, { load48: F.load48() });
   F.readiness = () => E.readiness(S.health, { load48: F.load48() });
 

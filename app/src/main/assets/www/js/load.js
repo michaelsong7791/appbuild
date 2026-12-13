@@ -318,7 +318,14 @@
     const base = item.sets || 3; const e = E().ex(item.exId);
     if (!e || item.unit === 'sec' || item.finisher || e.cat === 'st') return { sets: base, why: [] };
     const h = E().exHistory(st.sessions, e.id); const why = [];
-    if (!h.length) return { sets: 3, why: ['standard 3 sets for a new exercise'] };
+    const lbl0 = (E().MUSCLES[e.pm[0]] || { label: e.pm[0] }).label;
+    // today's state: muscle still fatigued, or already hammered by cardio/walking this week (applies to new exercises too)
+    const recoveryAdj = (n, why) => {
+      if (fat && Math.max(...e.pm.map(x => fat[x] || 0)) >= 60 && n > 2) { n--; why.push('−1: ' + lbl0 + ' still recovering'); }
+      if (window.Recovery && n > 2) { const el = window.Recovery.weeklyEnduranceLoad(st); const top = Math.max(...e.pm.map(x => el[x] || 0)); if (top >= 8) { n--; why.push('−1: ' + lbl0 + ' already worked hard by cardio/walking this week'); } }
+      return n;
+    };
+    if (!h.length) { const w0 = ['standard 3 sets for a new exercise']; return { sets: recoveryAdj(3, w0), why: w0 }; }
     const last = h[h.length - 1]; const lastN = clamp(last.nSets || base, 2, 5); let n = lastN;
     const lbl = (E().MUSCLES[e.pm[0]] || { label: e.pm[0] }).label;
     if (last.feel === 'easy') { n = lastN + 1; why.push('+1: felt easy last time'); }
@@ -334,8 +341,8 @@
       else if (pw != null && pw < g.weekly[0] - 1 && lastN < base + 1) { n = lastN + 1; why.push('+1: ' + lbl + ' weekly volume below target (' + Math.round(pw) + '/' + g.weekly[0] + ' sets)'); }
       else if (pw != null && pw > g.weekly[1] + 4 && lastN > base - 1) { n = lastN - 1; why.push('−1: ' + lbl + ' weekly volume already high'); }
     }
-    if (fat && Math.max(...e.pm.map(x => fat[x] || 0)) >= 60 && n > 2) { n--; why.push('−1: ' + lbl + ' still recovering'); }
     n = clamp(n, Math.max(2, lastN - 1), Math.min(5, lastN + 1));
+    n = recoveryAdj(n, why);
     if (!why.length) why.push('same as last time');
     return { sets: n, why };
   }

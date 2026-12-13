@@ -24,6 +24,10 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.AggregateGroupByDurationRequest
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import java.time.Duration
+import java.time.Period
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
@@ -157,6 +161,23 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
             val start = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant()
             val agg = client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), TimeRangeFilter.between(start, now)))
             agg[StepsRecord.COUNT_TOTAL]?.let { o.put("steps", it) }
+        }
+        // Hourly steps for the last 8 days (everyday walking feeds the recovery model) …
+        runCatching {
+            val buckets = client.aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(StepsRecord.COUNT_TOTAL),
+                TimeRangeFilter.between(now.minus(8, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS), now), Duration.ofHours(1)))
+            val arr = JSONArray()
+            buckets.forEach { b -> val n = b.result[StepsRecord.COUNT_TOTAL] ?: 0L; if (n > 0) arr.put(JSONArray().put(b.startTime.toEpochMilli()).put(n)) }
+            o.put("stepsHourly", arr)
+        }
+        // … and daily totals for 30 days (your habitual baseline isn't extra load)
+        runCatching {
+            val zone = ZoneId.systemDefault(); val start = LocalDate.now().minusDays(30).atStartOfDay()
+            val days = client.aggregateGroupByPeriod(AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL),
+                TimeRangeFilter.between(start, java.time.LocalDateTime.now()), Period.ofDays(1)))
+            val arr = JSONArray()
+            days.forEach { d -> arr.put(JSONArray().put(d.startTime.atZone(zone).toInstant().toEpochMilli()).put(d.result[StepsRecord.COUNT_TOTAL] ?: 0L)) }
+            o.put("stepsDaily", arr)
         }
         return o
     }
