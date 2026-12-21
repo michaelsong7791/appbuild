@@ -318,3 +318,9 @@ h1 { font-size: 30px; line-height: 1; } h2 { font-size: 21px; } h3 { font-size: 
 .cal i:empty { background: none; }
 .cal i.h { background: none; color: var(--muted); font-weight: 700; font-size: 11px; }
 .cal i.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+/* ---------- v1.11 cardio load ---------- */
+.cl-row { display: grid; grid-template-columns: 92px 1fr 34px 92px; align-items: center; gap: 8px; width: 100%; padding: 6px 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 14px; text-align: left; }
+.cl-row b { text-align: right; } .cl-row > :last-child { text-align: right; white-space: nowrap; }
+.cl-bar { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: var(--surface2); }
+.cl-bar i { display: block; height: 100%; }

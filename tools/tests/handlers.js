@@ -1,0 +1,13 @@
+const fs=require('fs');const d=process.argv[2]+'/js/';const src=fs.readdirSync(d).filter(f=>!f.includes('vendor')).map(f=>[f,fs.readFileSync(d+f,'utf8')]);
+const all=src.map(x=>x[1]).join('\n');
+const defs={};src.forEach(([f,s])=>{for(const m of s.matchAll(/(?:^|[^\w.])A\.(\w+)\s*=[^=]/g))(defs[m[1]]=defs[m[1]]||[]).push(f);for(const m of s.matchAll(/F\.actions\.(\w+)\s*=[^=]/g))(defs[m[1]]=defs[m[1]]||[]).push(f);});
+const used=new Set([...all.matchAll(/data-(?:a|ch|in)="(\w+)"/g)].map(m=>m[1]));
+console.log('undefined handlers:',[...used].filter(u=>!defs[u]));
+console.log('defined twice:',Object.entries(defs).filter(([k,v])=>v.length>1).map(([k,v])=>k+':'+v));
+const sheets=new Set([...all.matchAll(/F\.sheet\(\{ ?t: ?'(\w+)'/g)].map(m=>m[1]));
+console.log('sheets w/o renderer:',[...sheets].filter(t=>!new RegExp("sheets\\."+t+"\\b|'"+t+"'\\s*\\)|t === '"+t+"'|\\b"+t+"\\s*[:(]").test(all.replace(/F\.sheet\([^)]*\)/g,''))));
+const calls=new Set([...all.matchAll(/B\.call\('([\w.]+)'/g)].map(m=>m[1]));
+const kt=fs.readFileSync(process.argv[2]+'/../../java/app/forgefit/Bridge.kt','utf8');const mock=fs.readFileSync(d+'bridge.js','utf8');
+console.log('native missing:',[...calls].filter(c=>!kt.includes('"'+c+'"')),'mock missing:',[...calls].filter(c=>!mock.includes("'"+c+"'")));
+const fdef=new Set([...all.matchAll(/F\.(\w+)\s*=[^=]/g)].map(m=>m[1]));const fuse=new Set([...all.matchAll(/(?:^|[^\w.])F\.(\w+)\(/g)].map(m=>m[1]));
+console.log('F.* called, undefined:',[...fuse].filter(x=>!fdef.has(x)));

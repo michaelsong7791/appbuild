@@ -94,7 +94,7 @@
     let score = health.sleepH == null && health.restingHr == null ? 78 : 85; const parts = [];
     if (extra.load48) {
       const pen = Math.min(18, Math.max(0, (extra.load48 - 60) / 12));
-      score -= pen; parts.push({ k: 'Cardio load 48h', v: Math.round(extra.load48) + ' TRIMP', good: pen < 6 });
+      score -= pen; parts.push({ k: 'Training load 48h', v: Math.round(extra.load48) + ' TRIMP', good: pen < 6 });
     }
     if (health.sleepH != null) {
       const d = health.sleepH - 7.5; const p = d < 0 ? Math.min(30, -d * 9) : Math.min(5, d * 2) * -1;
@@ -346,12 +346,15 @@
   // ---------- History, progression, PRs ----------
   const e1rm = (w, r) => (w > 0 && r > 0) ? w * (1 + Math.min(r, 15) / 30) : 0;
 
-  function exHistory(sessions, exId) {
-    const out = [];
+  const curUnits = () => (window.F && window.F.u ? window.F.u() : null);
+  const conv = (w, from, to) => (!w || !from || !to || from === to) ? w : Math.round((from === 'kg' ? w * 2.20462 : w / 2.20462) * 10) / 10;
+  function exHistory(sessions, exId, units) {
+    const out = []; const U = units || curUnits();
     sessions.forEach(s => s.items.forEach(it => {
       if (it.exId !== exId) return;
-      const done = it.sets.filter(x => x.done);
+      let done = it.sets.filter(x => x.done);
       if (!done.length) return;
+      if (s.u && U && s.u !== U) done = done.map(x => Object.assign({}, x, { w: conv(x.w, s.u, U) }));
       const best = done.reduce((b, x) => Math.max(b, e1rm(x.w, x.r)), 0);
       out.push({ date: s.date, sets: done, best, feel: it.feel || null, nSets: done.length, vol: done.reduce((a, x) => a + (x.w || 0) * (x.r || 0), 0) * implCount(ex(exId)) });
     }));
@@ -398,7 +401,7 @@
     session.items.forEach(it => {
       const done = it.sets.filter(s => s.done && s.w > 0 && s.r > 0);
       if (!done.length) return;
-      const h = exHistory(prior, it.exId);
+      const h = exHistory(prior, it.exId, session.u);
       if (!h.length) return;
       const prevBest = Math.max(...h.map(x => x.best));
       const prevW = Math.max(...h.flatMap(x => x.sets.map(s => s.w || 0)));
@@ -455,7 +458,9 @@
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function round(x, step) { step = step || 0.5; return Math.round(x / step) * step; }
   function toKg(w, units) { return units === 'lb' ? w * 0.4536 : w; }
-  function startOfWeek(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const dow = (d.getDay() + 6) % 7; return d.getTime() - dow * DAY; }
+  function startOfWeek(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return d.getTime(); }
+  /** Midnight-safe day arithmetic (days are 23/25 h long when clocks change). */
+  function addDays(t, n) { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); }
   function startOfDay(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function isoWeek(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const w1 = new Date(d.getFullYear(), 0, 4); return d.getFullYear() + '-W' + String(1 + Math.round(((d - w1) / DAY - 3 + (w1.getDay() + 6) % 7) / 7)).padStart(2, '0'); }
 
@@ -465,6 +470,6 @@
     readiness, muscleFatigue, setEffort, estRpeFromVloss,
     generatePlan, rotatePlan, VARIETY, family, recency, cardioDays, autoSplit, alternatives, candidates, scheme, itemMinutes, hasEquip,
     exHistory, implCount, noLoad, suggest, detectPRs, sessionStats, kcal, weeklyMuscleSets, e1rm, increment,
-    clamp, round, startOfWeek, startOfDay, isoWeek, toKg,
+    clamp, round, startOfWeek, startOfDay, addDays, isoWeek, toKg,
   };
 })();

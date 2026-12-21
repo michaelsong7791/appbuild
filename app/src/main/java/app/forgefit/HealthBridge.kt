@@ -116,8 +116,15 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
     }
 
     private suspend fun <T : Record> read(cls: kotlin.reflect.KClass<T>, from: Instant, to: Instant): List<T> =
-        runCatching { client.readRecords(ReadRecordsRequest(cls, timeRangeFilter = TimeRangeFilter.between(from, to))).records }
-            .getOrDefault(emptyList())
+        runCatching {
+            // Health Connect returns at most one page per call; without following the token only the OLDEST records come back.
+            val out = ArrayList<T>(); var token: String? = null; var pages = 0
+            do {
+                val r = client.readRecords(ReadRecordsRequest(cls, timeRangeFilter = TimeRangeFilter.between(from, to), pageToken = token))
+                out += r.records; token = r.pageToken; pages++
+            } while (token != null && pages < 20)
+            out as List<T>
+        }.getOrDefault(emptyList())
 
     /** Sleep last night, resting HR + HRV (latest vs 14-day baseline), steps today. */
     suspend fun readRecovery(): JSONObject {
@@ -129,20 +136,29 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
         val sleeps = read(SleepSessionRecord::class, now.minus(36, ChronoUnit.HOURS), now)
             .filter { it.endTime.isAfter(now.minus(20, ChronoUnit.HOURS)) }
         if (sleeps.isNotEmpty()) {
-            val mins = sleeps.sumOf { ChronoUnit.MINUTES.between(it.startTime, it.endTime) }
-            o.put("sleepH", mins / 60.0)
+            // Merge overlaps: two apps logging the same night must not count twice
+            var ms = 0L; var curS = 0L; var curE = 0L
+            sleeps.map { it.startTime.toEpochMilli() to it.endTime.toEpochMilli() }.sortedBy { it.first }.forEach { (s, e) ->
+                if (s > curE) { ms += curE - curS; curS = s; curE = e } else curE = maxOf(curE, e)
+            }
+            ms += curE - curS
+            o.put("sleepH", ms / 3_600_000.0)
         }
 
         // Resting HR
         val rhr = read(RestingHeartRateRecord::class, now.minus(14, ChronoUnit.DAYS), now).sortedBy { it.time }
-        if (rhr.isNotEmpty()) {
+        if (rhr.isNotEmpty() && rhr.last().time.isAfter(now.minus(3, ChronoUnit.DAYS))) {
             o.put("restingHr", rhr.last().beatsPerMinute.toDouble())
             if (rhr.size >= 3) o.put("restingHrBase", rhr.dropLast(1).map { it.beatsPerMinute }.average())
         } else {
             // Fallback: estimate resting HR from the lowest sustained HR overnight
-            val hr = read(HeartRateRecord::class, now.minus(14, ChronoUnit.DAYS), now)
-            val byDay = hr.flatMap { it.samples }.groupBy { it.time.atZone(ZoneId.systemDefault()).toLocalDate() }
-            val daily = byDay.mapValues { (_, s) -> s.map { it.beatsPerMinute }.sorted().let { l -> l[(l.size * 0.05).toInt().coerceAtMost(l.size - 1)] } }
+            // (lowest hourly average per day; aggregated by Health Connect, so thousands of raw samples aren't read)
+            val daily = runCatching {
+                client.aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(HeartRateRecord.BPM_AVG),
+                    TimeRangeFilter.between(now.minus(14, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS), now), Duration.ofHours(1)))
+                    .mapNotNull { b -> b.result[HeartRateRecord.BPM_AVG]?.let { b.startTime.atZone(ZoneId.systemDefault()).toLocalDate() to it } }
+                    .groupBy({ it.first }, { it.second }).mapValues { (_, v) -> v.min() }
+            }.getOrDefault(emptyMap())
             val today = LocalDate.now()
             daily[today]?.let { o.put("restingHr", it.toDouble()) } ?: daily[today.minusDays(1)]?.let { o.put("restingHr", it.toDouble()) }
             val prior = daily.filterKeys { it.isBefore(today) }.values
@@ -151,7 +167,7 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
 
         // HRV (RMSSD)
         val hrv = read(HeartRateVariabilityRmssdRecord::class, now.minus(14, ChronoUnit.DAYS), now).sortedBy { it.time }
-        if (hrv.isNotEmpty()) {
+        if (hrv.isNotEmpty() && hrv.last().time.isAfter(now.minus(36, ChronoUnit.HOURS))) { // an old reading says nothing about today
             o.put("hrv", hrv.last().heartRateVariabilityMillis)
             if (hrv.size >= 3) o.put("hrvBase", hrv.dropLast(1).map { it.heartRateVariabilityMillis }.average())
         }
@@ -287,11 +303,11 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
     fun exerciseTypeFor(name: String?): Int = typeCode(name ?: "strength")
 
     /** Workouts recorded by other apps (Samsung Health / Galaxy Watch, etc.) since [since]. */
-    suspend fun readSessions(since: Long): JSONObject {
+    suspend fun readSessions(since: Long, skip: Set<String> = emptySet()): JSONObject {
         requireAvailable()
         val now = Instant.now()
         val recs = read(ExerciseSessionRecord::class, Instant.ofEpochMilli(since), now)
-            .filter { it.metadata.dataOrigin.packageName != ctx.packageName }
+            .filter { it.metadata.dataOrigin.packageName != ctx.packageName && it.metadata.id !in skip }
         val arr = JSONArray()
         for (r in recs) {
             val type = typeName(r.exerciseType) ?: continue
@@ -316,6 +332,14 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
                     val mins = ChronoUnit.SECONDS.between(r.startTime, r.endTime) / 60.0
                     o.put("kcal", (total - mins * 1.2).coerceAtLeast(0.0))
                 }
+            }
+            // Heart rate through the session (≤ 1 sample / 10 s) for segment-by-segment muscle load
+            runCatching {
+                val from = r.startTime.toEpochMilli(); val to = r.endTime.toEpochMilli()
+                val samples = read(HeartRateRecord::class, r.startTime, r.endTime).flatMap { it.samples }.sortedBy { it.time }
+                val hr = JSONArray(); var last = 0L
+                for (s in samples) { val t = s.time.toEpochMilli(); if (t < from || t > to || t - last < 10_000) continue; hr.put(JSONArray().put(t).put(s.beatsPerMinute)); last = t }
+                if (hr.length() >= 10) o.put("hr", hr)
             }
             arr.put(o)
         }

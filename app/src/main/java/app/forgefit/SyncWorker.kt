@@ -70,7 +70,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 var streams = 0
                 for (i in 0 until acts.length()) {
                     val a = acts.getJSONObject(i)
-                    if (streams < 5 && a.optString("type") in setOf("run", "walk", "hike") && a.optDouble("distM", 0.0) > 0) {
+                    if (streams < 5 && a.optString("type") != "yoga" && (a.has("hrAvg") || a.optDouble("distM", 0.0) > 0)) {
                         runCatching { a.put("streams", strava.streams(a.getLong("id"))); streams++ }
                     }
                     if (titles.size < 3) titles += a.optString("name")
@@ -95,6 +95,6 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             .setContentText(titles.filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Tap to see calories & recovery" })
             .setContentIntent(open).setAutoCancel(true)
             .build()
-        nm.notify(42, n2)
+        nm.notify(52, n2) // 41/42 belong to the rest timer
     }
 }

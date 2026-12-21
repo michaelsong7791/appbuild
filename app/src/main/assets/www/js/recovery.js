@@ -21,6 +21,9 @@
   const STEP_MUS = { calves: 0.7, quadriceps: 0.45, glutes: 0.35, hamstrings: 0.25, abductors: 0.15, adductors: 0.1 };
   const STEPS_PER_KM = { walk: 1350, hike: 1500, run: 1050, run_tread: 1050 };
 
+  // steps a watch counts during activities without a usable distance (already covered by the activity itself)
+  const STEPS_PER_MIN = { run: 165, run_tread: 165, walk: 110, hike: 105, elliptical: 120, stairs: 90, hiit: 80, sport: 90 };
+
   function profMul(prof) {
     prof = prof || {};
     const age = prof.age || 30;
@@ -44,13 +47,21 @@
     const out = [];
     for (const d in byDay) {
       const list = byDay[d]; const tot = list.reduce((a, x) => a + x[1], 0);
-      const logged = (cardio || []).filter(c => E.startOfDay(c.start) === +d && STEPS_PER_KM[c.type]).reduce((a, c) => a + (c.distKm ? c.distKm * STEPS_PER_KM[c.type] : (c.min || 0) * (c.type.startsWith('run') ? 165 : 110)), 0);
+      const logged = (cardio || []).filter(c => E.startOfDay(c.start) === +d).reduce((a, c) => a + (c.distKm && STEPS_PER_KM[c.type] ? c.distKm * STEPS_PER_KM[c.type] : (c.min || 0) * (STEPS_PER_MIN[c.type] || 0)), 0);
       const extra = Math.max(0, tot - logged - base * 1.15);
       if (extra < 1500) continue;
       // spread the extra over the hours in proportion to steps taken (so the timing decays correctly)
       list.forEach(([t, n]) => out.push({ t: t + 30 * 60e3, steps: extra * n / tot }));
     }
     return out;
+  }
+
+  /** Repeated-bout effect for cardio: legs used to a sport take less damage from it (previous 28 days of the same kind). */
+  const KIND = t => (t === 'run' || t === 'run_tread' ? 'run' : t === 'walk' || t === 'hike' ? 'walk' : t.startsWith('cycle') ? 'cycle' : t);
+  function familiarity(cardio, c) {
+    if (c.sim) return 1;
+    const k = KIND(c.type); const min = cardio.reduce((a, x) => a + (x !== c && !x.sim && x.start < c.start && x.start > c.start - 28 * DAY && KIND(x.type) === k ? x.min || 0 : 0), 0);
+    return min < 60 ? 1.25 : min < 180 ? 1.1 : min < 480 ? 1 : 0.88;
   }
 
   function sessionDose(s, inv) {
@@ -104,17 +115,16 @@
       });
     });
 
-    // cardio (logged or imported): more metabolic than structural, except running/hiking downhill (eccentric)
+    // cardio (logged or imported): scored segment by segment (cardioload.js) into a fast and a structural part
     (cardio || []).forEach(c => {
-      const t = c.end || c.start; if (t < horizon || t > now || !window.Energy) return;
-      const ms = window.Energy.cardioMuscleSets(c, prof || {}); const dtH = Math.max(0, (now - t) / H);
-      const ecc = ['run', 'run_tread', 'hike', 'sport'].includes(c.type);
-      const fs = ecc ? 0.4 : 0.55;
-      for (const m in ms) {
+      const t = c.end || c.start; if (t < horizon || t > now || !window.CardioLoad) return;
+      const L = window.CardioLoad.analyse(c, prof, health); const dtH = Math.max(0, (now - t) / H); const fam = familiarity(cardio, c);
+      for (const m in L.sets) {
         if (!(m in Ff)) continue;
-        const a = ms[m] * 0.85;
-        const v = a * fs * fast(dtH) + a * (1 - fs) * decay(dtH, m);
-        Ff[m] += a * fs * fast(dtH); Fs[m] += a * (1 - fs) * decay(dtH, m); src[m].cardio += v;
+        const f = L.fast[m] * 0.85 * fast(dtH);
+        const doseMul = clamp(1 + 0.06 * Math.max(0, L.sets[m] - 4), 1, 1.5);
+        const sl = L.slow[m] * 0.85 * fam * decay(dtH, m, doseMul);
+        Ff[m] += f; Fs[m] += sl; src[m].cardio += f + sl;
       }
     });
 
@@ -147,11 +157,21 @@
   /** Weekly (7-day) cardio + extra-walking stimulus per muscle, in hard-set equivalents (for plan volume). */
   function weeklyEnduranceLoad(st) {
     const now = Date.now(); const from = now - 7 * DAY; const L = {};
-    (st.cardio || []).filter(c => c.start > from).forEach(c => { const ms = window.Energy.cardioMuscleSets(c, st.profile); for (const m in ms) L[m] = (L[m] || 0) + ms[m]; });
+    (st.cardio || []).filter(c => c.start > from).forEach(c => { const ms = window.Energy.cardioMuscleSets(c, st.profile, st.health); for (const m in ms) L[m] = (L[m] || 0) + ms[m]; });
     excessSteps(st.health, st.cardio, from).forEach(p => { for (const m in STEP_MUS) L[m] = (L[m] || 0) + STEP_MUS[m] * p.steps / 10000; });
     return L;
   }
 
+  /** Hours until each muscle is back to `target`% recovered (0 = already there, null = more than 5 days). */
+  function etas(st, target) {
+    const now = Date.now(); const l48 = load48(st); const out = {}; const left = new Set(Object.keys(E.MUSCLES)); target = target || 90;
+    for (let h = 0; h <= 120 && left.size; h += h < 24 ? 2 : 4) {
+      const f = muscleFatigue(st.sessions, now + h * H, st.health, st.cardio, st.profile, { load48: l48 });
+      left.forEach(m => { if (100 - (f[m] || 0) >= target) { out[m] = h; left.delete(m); } });
+    }
+    left.forEach(m => { out[m] = null; }); return out;
+  }
+
   E.muscleFatigue = muscleFatigue;
-  window.Recovery = { muscleFatigue, load48, stepBaseline, excessSteps, weeklyEnduranceLoad, FAST_TAU };
+  window.Recovery = { muscleFatigue, etas, familiarity, load48, stepBaseline, excessSteps, weeklyEnduranceLoad, FAST_TAU };
 })();

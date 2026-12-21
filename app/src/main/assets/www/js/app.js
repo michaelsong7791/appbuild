@@ -25,6 +25,8 @@
   });
   let S = DEFAULT();
   try { const raw = B.load(); if (raw) S = Object.assign(DEFAULT(), JSON.parse(raw)); } catch (e) { console.warn('state load failed', e); }
+  /** Fill gaps, upgrade old versions, register custom exercises. Runs on start-up and after restoring a backup. */
+  function hydrate() {
   S.game = Object.assign(DEFAULT().game, S.game || {});
   S.settings = Object.assign(DEFAULT().settings, S.settings || {});
   ['cardio', 'body'].forEach(k => { if (!Array.isArray(S[k])) S[k] = []; }); if (!S.addons) S.addons = {};
@@ -37,8 +39,13 @@
   // v4: 3 working sets as the standard (tuned per exercise at workout time)
   if (S.profile && S.v < 4) { if (S.plan) S.plan.days.forEach(d => d.items.forEach(it => { if (it.unit !== 'sec' && !it.finisher) it.sets = 3; })); S.v = 4; }
   if (S.custom) E.loadDb(window.EXDB || [], S.custom);
+  // Old heart-rate traces: 10-second resolution is plenty, and keeps saving fast
+  const old = Date.now() - 14 * 864e5;
+  (S.sessions || []).forEach(s => { if (s.date < old && (s.hr || []).length > 400 && !s.hrC) { let t = 0; s.hr = s.hr.filter(x => { if (x[0] - t < 10000) return false; t = x[0]; return true; }); s.hrC = 1; } });
+  }
+  hydrate();
   F.S = () => S;
-  F.setState = ns => { S = Object.assign(DEFAULT(), ns); save(true); };
+  F.setState = ns => { S = Object.assign(DEFAULT(), ns); hydrate(); if (window.Schedule) window.Schedule.invalidate(); save(true); };
 
   let saveT = null;
   function save(now) {
@@ -73,7 +80,7 @@
   F.todayIdx = () => { if (!S.plan) return null; const sc = F.sched(); if (sc) return sc.today && sc.today.kind === 'lift' ? sc.today.idx : null; return S.plan.sched[new Date().getDay()] != null ? S.plan.sched[new Date().getDay()] : null; };
   F.cardioDows = () => { const sc = F.sched(); return sc ? sc.cardioDows : (S.plan.cardioDays || []); };
   F.perWeek = () => (S.profile && (S.profile.perWeek || (S.profile.days || []).length)) || 3;
-  F.doneToday = () => S.sessions.some(s => !s.oneoff && E.startOfDay(s.date) === E.startOfDay(Date.now()));
+  F.doneToday = () => S.sessions.some(s => !s.oneoff && !s.addon && E.startOfDay(s.date) === E.startOfDay(Date.now()));
   F.dayMuscles = day => { const v = {}; day.items.forEach(it => { const e = E.ex(it.exId); if (!e) return; const inv = E.involvement(e); for (const m in inv) v[m] = (v[m] || 0) + inv[m] * it.sets; }); const mx = Math.max(1, ...Object.values(v)); for (const m in v) v[m] = Math.max(0.25, v[m] / mx); return v; };
   F.repUnit = (exId, it) => { if (it && it.unit) return it.unit; const e = E.ex(exId); return e && e.f === 'stat' ? 'sec' : 'reps'; };
   F.dayMinutes = day => Math.round(day.items.reduce((a, it) => a + E.itemMinutes(it), 0));
@@ -115,7 +122,9 @@
       // Patch only what changed: unchanged nodes (demo animations, images, open overlays) stay put — no blinking.
       window.morphdom(root, '<div id="root">' + html + '</div>', {
         childrenOnly: true,
-        getNodeKey: n => (n.dataset && n.dataset.k) || n.id || undefined,
+        // data-k is also an action parameter on many buttons (data-k="rpe"): only real render keys may identify a node,
+        // otherwise buttons sharing a parameter get swapped between rows when a form changes shape.
+        getNodeKey: n => (n.dataset && /^(tab|scr|sheet|ob|ad|ps|xr)-/.test(n.dataset.k || '') ? n.dataset.k : n.id || undefined),
         onBeforeElUpdated: (from, to) => !(from === document.activeElement && (from.tagName === 'INPUT' || from.tagName === 'TEXTAREA') && from.type !== 'checkbox') && !from.isEqualNode(to),
       });
     } else root.innerHTML = html;

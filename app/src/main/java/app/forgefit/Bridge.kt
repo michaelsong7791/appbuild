@@ -72,7 +72,7 @@ class Bridge(private val act: MainActivity) {
         "hc.readRecovery" -> health.readRecovery()
         "hc.readHeartRate" -> health.readHeartRate(a.getLong("start"), a.getLong("end"))
         "hc.writeWorkout" -> health.writeWorkout(a)
-        "hc.readSessions" -> health.readSessions(a.getLong("since"))
+        "hc.readSessions" -> health.readSessions(a.getLong("since"), a.optJSONArray("skip")?.let { j -> (0 until j.length()).map { j.getString(it) }.toSet() } ?: emptySet())
         "hc.writeCardio" -> health.writeCardio(a)
         "hc.readBody" -> health.readBody(a.getLong("since"))
         "hc.writeBody" -> health.writeBody(a)
@@ -106,6 +106,7 @@ class Bridge(private val act: MainActivity) {
             val u = d.await(); if (u != null) backups.setTree(u); backups.status()
         }
         "backup.clearFolder" -> { backups.setTree(null); backups.status() }
+        "workout.service" -> { if (a.optBoolean("on")) WorkoutService.start(act, a.optString("title")) else WorkoutService.stop(act); JSONObject() }
         "rest.show" -> { act.runOnUiThread { rest.show(a.getLong("until"), a.optString("title"), a.optString("next")) }; JSONObject() }
         "rest.clear" -> { act.runOnUiThread { rest.clear() }; JSONObject() }
         "photos.save" -> withContext(Dispatchers.IO) { photos.save(a.getString("id"), a.getString("b64")) }

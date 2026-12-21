@@ -15,9 +15,13 @@ object Inbox {
     /** Adds items, de-duplicating arrays by "id" (or "t" for body readings). Returns how many were new. */
     fun add(ctx: Context, key: String, items: JSONArray, idKey: String = "id"): Int = synchronized(lock) {
         val o = load(ctx); val arr = o.optJSONArray(key) ?: JSONArray()
-        val seen = HashSet<String>(); for (i in 0 until arr.length()) seen += arr.getJSONObject(i).opt(idKey).toString()
+        // Remember what was already delivered, or every background pass would re-announce the same activity after the app emptied the inbox
+        val prefs = ctx.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        val known = (prefs.getString("seen_$key", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        val seen = HashSet<String>(known); val fresh = ArrayList<String>(); for (i in 0 until arr.length()) seen += arr.getJSONObject(i).opt(idKey).toString()
         var n = 0
-        for (i in 0 until items.length()) { val it = items.getJSONObject(i); if (seen.add(it.opt(idKey).toString())) { arr.put(it); n++ } }
+        for (i in 0 until items.length()) { val it = items.getJSONObject(i); val k = it.opt(idKey).toString(); if (seen.add(k)) { arr.put(it); fresh += k; n++ } }
+        if (n > 0) prefs.edit().putString("seen_$key", (known + fresh).takeLast(400).joinToString("\n")).apply()
         o.put(key, arr); file(ctx).writeText(o.toString()); n
     }
 

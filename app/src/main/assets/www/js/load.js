@@ -109,7 +109,7 @@
       const sets = it.sets.filter(x => x.done).map(x => Object.assign({}, x, { w: cv(x.w, s.u, units) }));
       const cnt = {}; sets.forEach(x => { if (x.w > 0) cnt[x.w] = (cnt[x.w] || 0) + 1; });
       const workW = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || b - a)[0] || 0;
-      return { s, it, sets, workW, rec: it.rec && it.rec.w ? { w: cv(it.rec.w, s.u, units), r: it.rec.r } : null };
+      return { s, it, sets, workW, rec: it.rec && it.rec.r ? { w: cv(it.rec.w, s.u, units), r: it.rec.r } : null };
     }
     return null;
   }
@@ -170,9 +170,16 @@
 
   /** Main entry: { w, r, note, basis, calib, e1rm, rir } — or null for exercises without external load. */
   // Deload-week sessions are deliberately easy: keep them out of strength estimates and progression.
-  const noDeload = st => (st.sessions || []).some(s => s.deload) ? Object.assign({}, st, { sessions: st.sessions.filter(s => !s.deload) }) : st;
+  // Same for sets eased on a low-readiness or sore day, as long as there is normal history for that exercise.
+  const noDeload = (st, exId) => {
+    const all = st.sessions || []; const has = i => i.exId === exId;
+    let ss = all.some(s => s.deload) ? all.filter(s => !s.deload) : all;
+    if (ss.some(s => s.items.some(i => has(i) && i.eased)) && ss.some(s => s.items.some(i => has(i) && !i.eased)))
+      ss = ss.map(s => s.items.some(i => has(i) && i.eased) ? Object.assign({}, s, { items: s.items.filter(i => !(has(i) && i.eased)) }) : s);
+    return ss === all ? st : Object.assign({}, st, { sessions: ss });
+  };
   function prescribe(st, item) {
-    st = noDeload(st);
+    st = noDeload(st, item.exId);
     const e = E().ex(item.exId); if (!e) return null;
     if (item.unit === 'sec' || e.f === 'stat' || e.cat === 'st') return null;
     if (E().noLoad(e)) return prescribeBW(st, item, e);
@@ -188,7 +195,8 @@
       const topHit = work.filter(x => x.r >= repMax).length >= Math.ceil(work.length / 2);
       const missed = work.some(x => x.r < repMin);
       let w, r, why = '';
-      if (avgRir == null && !missed && !topHit && L.rec && !L.it.eased && Math.abs(L.rec.w - prevW) < 0.01 && work.length && work.every(x => x.r >= L.rec.r)) {
+      // (workouts saved before v1.11 have no stored target: treat an unrated session inside the rep range as on target)
+      if (avgRir == null && !missed && !topHit && !L.it.eased && work.length && (!L.rec || (L.rec.w && Math.abs(L.rec.w - prevW) < 0.01 && work.every(x => x.r >= L.rec.r)))) {
         // Unrated but every set hit the target → double progression: same weight, +1 rep; weight goes up at the top of the range
         w = roundW(prevW, e, units); r = clamp(Math.min(...work.map(x => x.r)) + 1, repMin, repMax);
         why = 'hit every target last time → +1 rep (weight goes up at ' + repMax + ')';
@@ -314,7 +322,7 @@
   /** Working sets for today: standard 3 for a new exercise, then tuned from that exercise's latest history
       (how it felt, rep drop-off, plateaus, realistic weekly volume for the muscle, current recovery). Max ±1 per session. */
   function prescribeSets(st, item, fat) {
-    st = noDeload(st);
+    st = noDeload(st, item.exId);
     const base = item.sets || 3; const e = E().ex(item.exId);
     if (!e || item.unit === 'sec' || item.finisher || e.cat === 'st') return { sets: base, why: [] };
     const h = E().exHistory(st.sessions, e.id); const why = [];

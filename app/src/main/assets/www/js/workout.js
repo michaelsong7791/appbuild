@@ -27,7 +27,7 @@
       if (it.painSore && sets > 2) { sets--; why.push('−1: ' + it.painSore + ' is sore'); }
       let wD = w; if (wD != null && (deload || it.painSore)) wD = E.round(wD * 0.9, E.increment(e, F.u()) || 1);
       const item = {
-        exId: it.exId, repMin: it.repMin, repMax: it.repMax, rest: it.rest, unit: it.unit, alias: it.alias, ss: it.ss || undefined, painNote: it.painNote || undefined, calib: !!sug.calib, basis: sug.basis || null, eased: lowReady || undefined, e1rm: sug.e1rm || null, rec: { w, r: sug.r, why }, note: it.unit === 'sec' ? (it.finisher ? 'Conditioning finisher — go hard for the full time.' : 'Timed hold — tap ✓ to start the countdown.') : sug.note,
+        exId: it.exId, repMin: it.repMin, repMax: it.repMax, rest: it.rest, unit: it.unit, alias: it.alias, ss: it.ss || undefined, painNote: it.painNote || undefined, calib: !!sug.calib, basis: sug.basis || null, eased: lowReady || !!it.painSore || undefined, e1rm: sug.e1rm || null, rec: { w, r: sug.r, why }, note: it.unit === 'sec' ? (it.finisher ? 'Conditioning finisher — go hard for the full time.' : 'Timed hold — tap ✓ to start the countdown.') : sug.note,
         sets: Array.from({ length: sets }, () => ({ w: it.unit === 'sec' ? null : wD, r: it.unit === 'sec' ? it.repMax : sug.r, done: false })),
       };
       if (deload && item.rec && item.rec.w != null) { item.rec.w = wD; item.note = 'Deload week — ~10% lighter, fewer sets. Leave 3–4 reps in the tank. ' + (item.note || ''); }
@@ -60,6 +60,7 @@
       const h = document.getElementById('wk-hr'); if (h) { const fresh = liveHr && Date.now() - liveHrAt < 15000; h.classList.toggle('off', !fresh); const v = h.querySelector('.v'); if (v) v.textContent = fresh ? liveHr : '--'; }
     }, 1000);
     if (S().settings.keepAwake) B.keepAwake(true);
+    if (S().active) B.call('workout.service', { on: true, title: S().active.title }).catch(() => { }); // keeps timers and watch heart rate alive with the screen off
     if (S().active && S().active.rest) startRestTicker();
     F.syncWatch();
   };
@@ -152,7 +153,7 @@
     }
     if (!lastOverall) startRest(restSec, { i, j }); else a.rest = null;
     F.save(true); F.render(); F.syncWatch();
-    if (!fromWatch) F.snack('Set ' + (j + 1) + ' logged', 'Undo', () => { const a2 = S().active; if (!a2) return; const s2 = a2.items[i].sets[j]; s2.done = false; delete s2.t; a2.rest = null; a2.cur = i; clearInterval(restTick); F.save(true); F.render(); F.syncWatch(); });
+    if (!fromWatch) F.snack('Set ' + (j + 1) + ' logged', 'Undo', () => { const a2 = S().active; if (!a2) return; const s2 = a2.items[i].sets[j]; s2.done = false; delete s2.t; a2.rest = null; a2.cur = i; clearInterval(restTick); B.call('rest.clear', {}).catch(() => { }); F.save(true); F.render(); F.syncWatch(); });
     if (lastOverall) setTimeout(() => F.sheet({ t: 'finish' }), 300);
   }
 
@@ -176,7 +177,10 @@
   // ---------- Rest timer ----------
   function startRest(sec, from) {
     const a = S().active; a.rest = { until: Date.now() + sec * 1000, total: sec, from, hrStart: liveHr };
-    startRestTicker();
+    startRestTicker(); notifyRest();
+  }
+  function notifyRest() {
+    const a = S().active; if (!a || !a.rest) return;
     if (S().settings.restNotify !== false) {
       const nx = a.items[a.cur]; const ne = nx && E.ex(nx.exId); const nj = nx ? curSetIdx(nx) : 0; const ns = nx && nx.sets[Math.min(nj, nx.sets.length - 1)];
       const nextTxt = ne ? 'Next: ' + (nx.alias || ne.n) + ' · set ' + (nj + 1) + '/' + nx.sets.length + (ns && ns.w ? ' · ' + F.fmtW(ns.w) + ' ' + a.u : '') + (ns && ns.r ? ' × ' + ns.r : '') : '';
@@ -211,7 +215,7 @@
     }
   }
   A.skipRest = () => endRest(false);
-  A.addRest = d => { const a = S().active; if (a.rest) { a.rest.until += (+d.s) * 1000; a.rest.total += (+d.s); F.save(); F.render(); } };
+  A.addRest = d => { const a = S().active; if (a.rest) { a.rest.until += (+d.s) * 1000; a.rest.total += (+d.s); notifyRest(); F.save(); F.render(); } };
 
   // ---------- Exercise navigation & edits ----------
   A.curEx = d => { const a = S().active; a.cur = +d.i; F.UI.sheet = null; F.save(); F.render(); F.syncWatch(); const b = document.querySelector('.wk-body'); if (b) b.scrollTop = 0; };
@@ -244,6 +248,7 @@
       if (a && (msg.t || Date.now()) - lastHrSave >= 2000) { a.hr.push([msg.t || Date.now(), msg.bpm]); lastHrSave = msg.t || Date.now(); if (a.hr.length % 15 === 0) F.save(); }
       const h = document.getElementById('wk-hr'); if (h) { h.classList.remove('off'); const v = h.querySelector('.v'); if (v) v.textContent = msg.bpm; }
     } else if (msg.type === 'rep' && a && !a.rest) {
+      { const ci = a.items[a.cur]; if (ci && F.repUnit(ci.exId, ci) === 'sec') return; } // timed holds: motion isn't reps
       a.watch.reps = msg.n; if (msg.dur) a.watch.tempo.push(msg.dur); if (msg.peak) a.watch.peaks.push(msg.peak);
       const it = a.items[a.cur]; const j = curSetIdx(it);
       if (it.sets[j] && !it.sets[j].rEdited) it.sets[j].r = msg.n;
@@ -251,7 +256,7 @@
       const inp = document.querySelector('[data-rin="' + a.cur + '-' + j + '"]'); if (inp && !it.sets[j].rEdited) inp.value = msg.n;
     } else if (msg.type === 'setDone' && a) {
       const it = a.items[a.cur]; const j = curSetIdx(it);
-      if (msg.reps != null && it.sets[j]) { it.sets[j].r = msg.reps; it.sets[j].rEdited = true; }
+      if (msg.reps != null && it.sets[j] && F.repUnit(it.exId, it) !== 'sec') { it.sets[j].r = msg.reps; it.sets[j].rEdited = true; }
       if (it.sets[j]) completeSet(a.cur, j, true);
     } else if (msg.type === 'skipRest' && a) { endRest(false); }
     else if (msg.type === 'hello') { F.syncWatch(); }
@@ -261,15 +266,16 @@
   A.finishAsk = () => F.sheet({ t: 'finish' });
   A.discard = () => {
     if (!confirm('Discard this workout? Nothing will be saved.')) return;
-    if (hold) { clearInterval(hold.timer); hold = null; } const st = S(); st.active = null; F.save(true); clearInterval(tick); clearInterval(restTick); B.keepAwake(false); F.syncWatch();
+    if (hold) { clearInterval(hold.timer); hold = null; } B.call('rest.clear', {}).catch(() => { }); B.call('workout.service', { on: false }).catch(() => { }); const st = S(); st.active = null; F.save(true); clearInterval(tick); clearInterval(restTick); B.keepAwake(false); F.syncWatch();
     F.UI.stack = []; F.UI.sheet = null; F.render();
   };
   A.finish = async () => {
     const st = S(); const a = st.active; if (!a) return;
-    clearInterval(tick); clearInterval(restTick); B.keepAwake(false);
+    clearInterval(tick); clearInterval(restTick); B.keepAwake(false); if (hold) { clearInterval(hold.timer); hold = null; }
+    B.call('workout.service', { on: false }).catch(() => { });
     a.end = Date.now(); a.rest = null;
     // keep only exercises with done sets
-    a.items = a.items.filter(it => it.sets.some(s => s.done)).map(it => ({ exId: it.exId, repMin: it.repMin, repMax: it.repMax, rest: it.rest, unit: it.unit, alias: it.alias, feel: it.feel || null, sets: it.sets.filter(s => s.done).map(s => { const o = Object.assign({}, s); delete o.rEdited; return o; }) }));
+    a.items = a.items.filter(it => it.sets.some(s => s.done)).map(it => ({ exId: it.exId, repMin: it.repMin, repMax: it.repMax, rest: it.rest, unit: it.unit, alias: it.alias, feel: it.feel || null, rec: it.rec && it.rec.r ? { w: it.rec.w != null ? it.rec.w : null, r: it.rec.r } : undefined, eased: it.eased || undefined, sets: it.sets.filter(s => s.done).map(s => { const o = Object.assign({}, s); delete o.rEdited; return o; }) }));
     const session = { id: a.id, date: a.date, end: a.end, deload: a.deload, title: a.title, dayIdx: a.dayIdx, planned: a.planned, addon: a.addon, oneoff: a.oneoff || undefined, u: a.u, items: a.items, hr: a.hr, hrSource: a.hr.length ? 'watch' : null, synced: {} };
     if (!session.items.length) { st.active = null; F.save(true); F.UI.stack = []; F.UI.sheet = null; F.render(); F.syncWatch(); F.toast('No sets logged — workout discarded'); return; }
     session.prs = E.detectPRs(st.sessions, session);

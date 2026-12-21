@@ -96,6 +96,8 @@ class RestNotifier(private val ctx: Context) {
     var foreground = false
     private val h = Handler(Looper.getMainLooper())
     private var done: Runnable? = null
+    // Handler time stops while the CPU sleeps, so hold it awake for the length of the rest
+    private val wake by lazy { (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "forge:rest").apply { setReferenceCounted(false) } }
     private val nm = NotificationManagerCompat.from(ctx)
 
     private fun channels() {
@@ -123,9 +125,11 @@ class RestNotifier(private val ctx: Context) {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setContentIntent(open()).build()
             runCatching { nm.notify(42, d) }
         }
-        h.postDelayed(done!!, (until - System.currentTimeMillis()).coerceAtLeast(0))
+        val ms = (until - System.currentTimeMillis()).coerceIn(0, 15 * 60_000L)
+        runCatching { wake.acquire(ms + 4000) }
+        h.postDelayed(done!!, ms)
     }
-    private fun cancelTimer() { done?.let { h.removeCallbacks(it) }; done = null }
+    private fun cancelTimer() { done?.let { h.removeCallbacks(it) }; done = null; runCatching { if (wake.isHeld) wake.release() } }
     fun clear() { cancelTimer(); nm.cancel(41); nm.cancel(42) }
 }
 

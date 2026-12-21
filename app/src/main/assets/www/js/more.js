@@ -59,6 +59,7 @@
     h += '<div class="row"><div class="field grow"><label>Duration (min)</label><input class="input" type="number" inputmode="numeric" value="' + (d.min || '') + '" data-in="cdIn" data-k="min"></div>' + (T.dist ? '<div class="field grow"><label>Distance (' + distU() + ')</label><input class="input" type="number" inputmode="decimal" step="0.01" value="' + (d.distKm != null ? Math.round(fromKm(d.distKm) * 100) / 100 : '') + '" data-in="cdIn" data-k="dist"></div>' : '') + '</div>' + (['run', 'walk', 'hike', 'cycle'].includes(d.type) ? '<div class="field" style="margin-top:10px"><label>Elevation gain (' + (F.u() === 'lb' ? 'ft' : 'm') + ', optional)</label><input class="input" type="number" inputmode="numeric" value="' + (d.elevM != null ? Math.round(F.u() === 'lb' ? d.elevM * 3.281 : d.elevM) : '') + '" data-in="cdIn" data-k="elev"></div>' : '') + (d.type === 'run_tread' ? '<div class="field" style="margin-top:10px"><label>Treadmill incline (%)</label><input class="input" type="number" inputmode="decimal" value="' + (d.incline || '') + '" data-in="cdIn" data-k="incline"></div>' : '');
     h += '<div class="row" style="margin-top:10px"><div class="field grow"><label>Avg heart rate (optional)</label><input class="input" type="number" inputmode="numeric" value="' + (d.hrAvg || '') + '" data-in="cdIn" data-k="hrAvg"></div>' + ((d.type === 'cycle' || d.type === 'cycle_indoor' || d.type === 'row') ? '<div class="field grow"><label>Avg power W (optional)</label><input class="input" type="number" inputmode="numeric" value="' + (d.watts || '') + '" data-in="cdIn" data-k="watts"></div>' : '') + '</div>';
     h += '<div class="field" style="margin-top:12px"><label>Effort</label><div class="seg">' + [[3, 'Easy'], [5, 'Moderate'], [7, 'Hard'], [9, 'Max']].map(([v, l]) => '<button class="' + (d.rpe === v ? 'on' : '') + '" data-a="cdSet" data-k="rpe" data-v="' + v + '" data-num="1">' + l + '</button>').join('') + '</div></div>';
+    if (!['walk', 'yoga', 'hiit'].includes(d.type)) h += '<div class="field" style="margin-top:12px"><label>Style</label><div class="seg">' + [['', 'Steady'], ['intervals', 'Intervals']].map(([v, l]) => '<button class="' + ((d.style || '') === v ? 'on' : '') + '" data-a="cdSet" data-k="style" data-v="' + v + '">' + l + '</button>').join('') + '</div></div>';
     h += '<div class="field" style="margin-top:12px"><label>When</label><div class="seg">' + [['now', 'Just finished'], ['today', 'Earlier today'], ['yday', 'Yesterday']].map(([v, l]) => '<button class="' + (d.when === v ? 'on' : '') + '" data-a="cdSet" data-k="when" data-v="' + v + '">' + l + '</button>').join('') + '</div></div>';
     h += '<div class="card flat tight" style="margin-top:14px"><div class="row between"><span class="small muted">Estimated burn</span><span><b class="num" style="font-size:22px">' + preview.active + '</b> <span class="small muted">kcal + ' + preview.epoc + ' afterburn</span></span></div><div class="tiny dim">' + esc(preview.method) + '</div></div>';
     h += '<button class="btn primary block" style="margin-top:14px" data-a="cdSave">Save</button>';
@@ -66,8 +67,8 @@
   };
   function cardioFromDraft(d) {
     const now = Date.now(); const min = Math.max(1, +d.min || 1);
-    let end = d.when === 'now' ? now : d.when === 'today' ? Math.max(E.startOfDay(now) + 60 * 60e3, now - 3 * 3600e3) : E.startOfDay(now) - 6 * 3600e3;
-    return { id: 'c' + now.toString(36), type: d.type, start: end - min * 60e3, end, min, distKm: d.distKm || null, elevM: d.elevM || null, grade: d.type === 'run_tread' && d.incline ? d.incline / 100 : null, hrAvg: +d.hrAvg || null, watts: +d.watts || null, rpe: d.rpe, src: 'forge' };
+    let end = d.when === 'now' ? now : d.when === 'today' ? Math.min(now, Math.max(E.startOfDay(now) + 60 * 60e3, now - 3 * 3600e3)) : E.startOfDay(now) - 6 * 3600e3;
+    return { id: 'c' + now.toString(36), type: d.type, start: end - min * 60e3, end, min, distKm: d.distKm || null, elevM: d.elevM || null, grade: d.type === 'run_tread' && d.incline ? d.incline / 100 : null, hrAvg: +d.hrAvg || null, watts: +d.watts || null, rpe: d.rpe, style: d.style || null, src: 'forge' };
   }
   A.cdSet = d => { F.UI.cdDraft[d.k] = d.num ? +d.v : d.v; F.render(); };
   let cdT = null;
@@ -82,31 +83,51 @@
   };
   const cardioPayload = c => ({ id: c.id, type: c.type, start: c.start, end: c.end, distM: c.distKm ? Math.round(c.distKm * 1000) : 0, kcal: (c.energy || {}).active || 0, name: 'Forge · ' + N.CARDIO[c.type].label, sportType: N.CARDIO[c.type].strava });
 
-  /** Import from Samsung Health (Health Connect) and Strava, de-duplicated by start time. */
-  const hcToCardio = x => ({ id: 'hc:' + x.id, type: x.type, start: x.start, end: x.end, min: Math.round((x.end - x.start) / 60000), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, deviceKcal: x.kcal || null, title: x.title, src: 'hc' });
-  const stravaToCardio = x => ({ id: 'strava:' + x.id, sid: x.id, type: x.type, start: x.start, end: x.start + x.elapsed * 1000, min: Math.round(x.moving / 60) || Math.round(x.elapsed / 60), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, watts: x.watts || null, deviceKcal: x.type.startsWith('cycle') ? (x.kcal || null) : null, title: x.name, src: 'strava' });
+  /** Import from Samsung Health (Health Connect) and Strava. The same activity seen by both is merged, not duplicated. */
+  const CL = window.CardioLoad;
+  const hcToCardio = x => ({ id: 'hc:' + x.id, hcId: x.id, type: x.type, start: x.start, end: x.end, min: Math.round((x.end - x.start) / 60000), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, deviceKcal: x.kcal || null, title: x.title, src: 'hc', seg: CL.fromSamples(x.hr, x.start) || undefined });
+  const stravaToCardio = x => ({ id: 'strava:' + x.id, sid: x.id, type: x.type, start: x.start, end: x.start + x.elapsed * 1000, min: Math.round(x.moving / 60) || Math.round(x.elapsed / 60), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, watts: x.watts || null, cad: x.cad || null, deviceKcal: x.type.startsWith('cycle') ? (x.kcal || null) : null, title: x.name, src: 'strava' });
 
-  /** Merge activities (from live calls or the background-sync inbox) into the cardio log, de-duplicated by start time. */
+  const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / Math.max(60e3, Math.min(a1 - a0, b1 - b0));
+  const same = (a, b) => Math.abs(a.start - b.start) < 3 * 60e3 || overlap(a.start, a.end || a.start, b.start, b.end || b.start) > 0.5;
+  /** Copy whatever `n` knows that `c` doesn't. Returns true if anything useful was added. */
+  function enrich(c, n) {
+    let ch = false;
+    ['sid', 'hcId', 'distKm', 'elevM', 'hrAvg', 'hrMax', 'watts', 'cad', 'profile'].forEach(k => { if ((c[k] == null || c[k] === '') && n[k] != null) { c[k] = n[k]; ch = true; } });
+    if (n.seg && (!c.seg || (!c.seg.hr && n.seg.hr) || (n.seg.hr >= c.seg.hr && n.seg.pace && !c.seg.pace))) { c.seg = n.seg; ch = true; }
+    if (c.type === 'other' && n.type !== 'other') { c.type = n.type; ch = true; }
+    return ch;
+  }
+  function noteMaxHr(c) { const p = S().profile; const pk = CL.peakHr(c); if (pk && pk > (p.hrMaxObs || 0) && pk <= 215) p.hrMaxObs = pk; }
+  /** How far back to ask, and which Samsung Health sessions are already complete (skips re-reading their heart rate). */
+  const syncWindow = () => { const st = S(); return { since: Date.now() - (st.settings.cardioSeed === 2 ? 7 : 21) * 864e5, skip: st.cardio.filter(c => c.hcId || String(c.id).startsWith('hc:')).filter(c => c.seg || c.start < Date.now() - 3 * 864e5 && c.hcTried).map(c => c.hcId || c.id.slice(3)).concat((st.cardioDel || []).map(x => x.hcId).filter(Boolean)) }; };
+
+  /** Merge activities (from live calls or the background-sync inbox) into the cardio log. */
   async function ingestCardio(hcList, stravaList) {
-    const st = S(); let added = 0; const newOnes = [];
-    const exists = start => st.cardio.some(c => Math.abs(c.start - start) < 3 * 60e3) || st.sessions.some(s => Math.abs(s.date - start) < 3 * 60e3);
-    const add = c => { if (c.min < 3 || exists(c.start)) return; c.energy = N.cardioEnergy(c, st); st.cardio.push(c); newOnes.push(c); added++; };
-    (hcList || []).forEach(x => add(hcToCardio(x)));
-    for (const x of (stravaList || [])) {
-      const c = stravaToCardio(x);
-      if (exists(c.start)) continue;
-      if (['run', 'walk', 'hike'].includes(c.type) && c.distKm) await attachStreams(c, x.streams);
-      add(c);
-    }
-    if (added) { st.cardio.sort((a, b) => a.start - b.start); const xp = newOnes.reduce((a, c) => a + Math.round(Math.min(120, c.min * 1.5 + c.energy.active / 10)), 0); st.game.xp += xp; }
+    const st = S(); let added = 0, xp = 0, better = 0, streams = 0;
+    const deleted = c => (st.cardioDel || []).some(x => same(x, c));
+    const isLift = c => st.sessions.some(s => Math.abs(s.date - c.start) < 3 * 60e3 || (['other', 'hiit', 'yoga'].includes(c.type) && overlap(s.date, s.end || s.date, c.start, c.end) > 0.5));
+    const take = async (c, x) => {
+      if (c.min < 3 || deleted(c) || isLift(c)) return;
+      const old = st.cardio.find(o => same(o, c));
+      const need = c.sid && !(x && x.streams) && c.type !== 'yoga' && (!old || (!(old.seg && (old.seg.pace || !c.distKm)) && !old.sTried));
+      if (c.sid && ((x && x.streams) || (need && streams < 12))) { if (!(x && x.streams)) streams++; const ok = await attachStreams(c, x && x.streams); if (old && ok) old.sTried = 1; else if (ok) c.sTried = 1; }
+      if (c.hcId) c.hcTried = 1;
+      if (old) { if (c.hcId) old.hcTried = 1; if (enrich(old, c)) { noteMaxHr(old); old.energy = N.cardioEnergy(old, st); better++; } return; }
+      noteMaxHr(c); c.energy = N.cardioEnergy(c, st); c.xp = Math.round(Math.min(120, c.min * 1.5 + c.energy.active / 10)); st.cardio.push(c); xp += c.xp; added++;
+    };
+    for (const x of (hcList || [])) await take(hcToCardio(x));
+    for (const x of (stravaList || [])) await take(stravaToCardio(x), x);
+    if (added || better) { st.cardio.sort((a, b) => a.start - b.start); st.game.xp += xp; if (window.Schedule) window.Schedule.invalidate(); }
     return added;
   }
 
   F.importCardio = async (quiet) => {
-    const st = S(); const since = Date.now() - 21 * 864e5; let hc = [], sa = [];
-    if (st.settings.hcGranted) { try { hc = (await B.call('hc.readSessions', { since })).sessions || []; } catch (e) { if (!quiet) F.toast('Samsung Health: ' + e.message); } }
-    if ((F.UI.integrations.strava || {}).connected) { try { sa = (await B.call('strava.activities', { since })).activities || []; } catch (e) { if (!quiet) F.toast('Strava: ' + e.message); } }
+    const st = S(); const w = syncWindow(); let hc = [], sa = [], ok = true;
+    if (st.settings.hcGranted) { try { hc = (await B.call('hc.readSessions', w)).sessions || []; } catch (e) { ok = false; if (!quiet) F.toast('Samsung Health: ' + e.message); } }
+    if ((F.UI.integrations.strava || {}).connected) { try { sa = (await B.call('strava.activities', { since: w.since })).activities || []; } catch (e) { ok = false; if (!quiet) F.toast('Strava: ' + e.message); } }
     const added = await ingestCardio(hc, sa);
+    if (ok && (hc.length || sa.length)) st.settings.cardioSeed = 2;
     F.save(); if (!quiet || added) F.toast(added ? 'Imported ' + added + ' activit' + (added > 1 ? 'ies' : 'y') : 'No new activities found');
     F.render(); return added;
   };
@@ -145,20 +166,18 @@
   };
   A.bgMin = d => { const st = S(); st.settings.bgMinutes = +d.m; F.save(); F.scheduleSync(); F.render(); };
 
-  /** Altitude/distance (+HR) streams → grade-by-grade energy and HR-based calories. Downsampled to keep storage small. */
+  /** Second-by-second Strava data → compact segments for muscle load, plus an elevation profile for calories. */
   async function attachStreams(c, pre) {
     try {
       const s = pre || await B.call('strava.streams', { id: c.sid });
-      if (s.distance && s.altitude && s.distance.length > 10) {
-        const step = Math.max(1, Math.floor(s.distance.length / 600)); const d = [], a = [];
+      if (['run', 'walk', 'hike'].includes(c.type) && s.distance && s.altitude && s.distance.length > 10) {
+        const step = Math.max(1, Math.floor(s.distance.length / 300)); const d = [], a = [];
         for (let i = 0; i < s.distance.length; i += step) { d.push(Math.round(s.distance[i])); a.push(Math.round(s.altitude[i] * 10) / 10); }
         c.profile = { d, a };
       }
-      if (s.heartrate && s.time && s.heartrate.length > 10) {
-        const step = Math.max(1, Math.floor(s.time.length / 400)); c.hr = [];
-        for (let i = 0; i < s.time.length; i += step) c.hr.push([c.start + s.time[i] * 1000, s.heartrate[i]]);
-      }
-    } catch (e) { }
+      const seg = CL.segments(s); if (seg) c.seg = seg;
+      return true;
+    } catch (e) { return false; }
   }
   A.importCardio = () => { F.toast('Checking Samsung Health & Strava…'); F.importCardio(false); };
 
@@ -169,6 +188,7 @@
     let h = '<div class="stats"><div class="stat"><div class="num">' + thisW.length + (p.cardioTarget ? '<span class="small muted">/' + p.cardioTarget + '</span>' : '') + '</div><div class="lbl">Sessions</div></div><div class="stat"><div class="num">' + min + '</div><div class="lbl">Minutes</div></div><div class="stat"><div class="num">' + kcal + '</div><div class="lbl">kcal</div></div></div>';
     h += '<div class="card"><div class="card-h"><h3>Weekly cardio target</h3></div><div class="row between"><div class="small muted grow">' + (p.cardioTarget ? 'Suggested days: <b style="color:var(--text)">' + (F.cardioDows().map(d => F.DOW[d]).join(', ') || '—') + '</b> (rest days first, away from leg days when possible)' : 'Off — add sessions to have Forge schedule them.') + '</div><div class="stepper" style="width:130px"><button data-a="cardioTgt" data-d="-1">−</button><div class="vc"><span class="num" style="font-size:22px">' + (p.cardioTarget || 0) + '</span><span class="u">per week</span></div><button data-a="cardioTgt" data-d="1">+</button></div></div></div>';
     h += '<div class="row wrap"><button class="btn primary" data-a="logCardio">' + I.plus + 'Log cardio</button><button class="btn ghost" data-a="importCardio">' + I.sync + 'Import from Samsung Health / Strava</button></div>';
+    h += '<div class="card tight row between"><div class="grow"><b>Max heart rate</b><div class="small muted">' + (p.hrMax ? 'Set by you. Clear it to go back to automatic.' : 'Automatic: ' + N.hrMax(p) + (p.hrMaxObs && p.hrMaxObs === N.hrMax(p) ? ' (highest recorded)' : ' (from your age)') + '. Sets your zones and muscle load.') + '</div></div><input class="input" style="width:88px;text-align:center" type="number" inputmode="numeric" placeholder="' + N.hrMax(p) + '" value="' + (p.hrMax || '') + '" data-ch="maxHr"></div>';
     const list = st.cardio.slice().sort((a, b) => b.start - a.start).slice(0, 30);
     h += '<div class="card tight" style="padding-top:2px;padding-bottom:2px">' + (list.length ? list.map(cardioRow).join('') : '<div class="small muted" style="padding:14px 0">No cardio yet. Log one, or import runs/rides/swims your Galaxy Watch recorded in Samsung Health.</div>') + '</div>';
     h += '<div class="tiny dim">Cardio counts toward muscle recovery (e.g. a hard run tires quads & calves) and your readiness score, so weight sessions adapt automatically.</div>';
@@ -182,18 +202,37 @@
   A.cardioDetail = d => F.push({ t: 'cardio', id: d.id });
   F.screens.cardio = top => {
     const st = S(); const c = st.cardio.find(x => x.id === top.id); if (!c) return '';
-    const T = N.CARDIO[c.type] || N.CARDIO.other; const e = N.cardioEnergy(c, st); const ms = N.cardioMuscleSets(c, st.profile);
+    const T = N.CARDIO[c.type] || N.CARDIO.other; const e = N.cardioEnergy(c, st); const L = CL.analyse(c, st.profile, st.health); const ms = L.sets;
     const mx = Math.max(0.01, ...Object.values(ms)); const vals = {}; for (const m in ms) vals[m] = ms[m] / mx;
     let h = '<div class="screen"><div class="top"><button class="icon-btn" data-a="back">' + I.back + '</button><h2>' + T.icon + ' ' + esc(c.title || T.label) + '</h2><button class="icon-btn" data-a="delCardio" data-id="' + c.id + '" style="color:#ff8a8a">' + I.trash + '</button></div><div class="body" data-scroll="cd"><div class="page"><div class="muted small">' + F.fmtDate(c.start) + ' · ' + new Date(c.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (c.src !== 'forge' ? ' · from ' + (c.src === 'strava' ? 'Strava' : 'Samsung Health') : '') + '</div>';
     const pace = c.distKm && (c.type === 'run' || c.type === 'run_tread' || c.type === 'walk' || c.type === 'hike') ? c.min / fromKm(c.distKm) : null;
     h += '<div class="stats"><div class="stat"><div class="num">' + c.min + '</div><div class="lbl">Minutes</div></div><div class="stat"><div class="num">' + (c.distKm ? (Math.round(fromKm(c.distKm) * 100) / 100) : '—') + '</div><div class="lbl">' + distU() + '</div></div><div class="stat"><div class="num">' + (pace ? Math.floor(pace) + ':' + String(Math.round(pace % 1 * 60)).padStart(2, '0') : c.hrAvg ? Math.round(c.hrAvg) : '—') + '</div><div class="lbl">' + (pace ? 'min/' + distU() : 'avg HR') + '</div></div></div>';
     if (c.elevM || c.profile) { const up = c.profile ? N.profileKcal(c.profile.d, c.profile.a, 70, false) : null; const gain = up ? up.up : c.elevM; h += '<div class="card tight row"><div style="font-size:24px">⛰️</div><div class="grow"><b>' + Math.round(F.u() === 'lb' ? gain * 3.281 : gain) + ' ' + (F.u() === 'lb' ? 'ft' : 'm') + ' climbed</b>' + (up ? ' · ' + Math.round(F.u() === 'lb' ? up.down * 3.281 : up.down) + ' ' + (F.u() === 'lb' ? 'ft' : 'm') + ' descended' : '') + '<div class="small muted">' + (c.profile ? 'Calories computed slope-by-slope from the Strava elevation profile' : 'Average gradient ' + (c.distKm ? (c.elevM / c.distKm / 10).toFixed(1) + '%' : '') + ' included in calories and leg muscle load') + '</div></div></div>' + (c.profile ? '<div class="card"><div class="card-h"><h3>Elevation</h3></div>' + F.lineChart(c.profile.d.map((x, i) => [x, c.profile.a[i]]), { color: 'var(--fresh)', h: 100 }) + '</div>' : ''); }
-    h += '<div class="grid two">' + energyCard(e) + '<div class="card"><div class="card-h"><h3>Muscle load</h3><span class="small muted">feeds your recovery map</span></div>' + F.bodyPair(vals, 'target') + '</div></div>';
+    h += '<div class="grid two">' + energyCard(e) + '<div class="card"><div class="card-h"><h3>Muscle load</h3><span class="small muted">feeds your recovery map</span></div>' + F.bodyPair(vals, 'target') + '</div></div>' + loadCards(c, L);
     const syn = c.synced || {};
     if (c.src === 'forge') h += '<div class="card"><div class="card-h"><h3>Sync</h3></div><div class="list"><div class="li"><span style="font-size:22px">💙</span><div class="grow">Samsung Health</div>' + (syn.hc ? '<span class="tag fresh">Saved</span>' : '<button class="btn sm" data-a="cdSync" data-id="' + c.id + '" data-w="hc">Save</button>') + '</div><div class="li"><span style="font-size:22px">🧡</span><div class="grow">Strava</div>' + (syn.strava ? '<span class="tag fresh">Uploaded</span>' : '<button class="btn sm" data-a="cdSync" data-id="' + c.id + '" data-w="strava">Upload</button>') + '</div></div></div>';
     return h + '</div></div></div>';
   };
-  A.delCardio = d => { if (!confirm('Delete this activity?')) return; const st = S(); st.cardio = st.cardio.filter(c => c.id !== d.id); F.save(); F.pop(); };
+  const ZC = ['#6aa8ff', 'var(--fresh)', 'var(--warm)', 'var(--accent)', 'var(--hot)'];
+  /** Per-muscle load, intensity zones and heart-rate trace for one activity. */
+  function loadCards(c, L) {
+    const st = S(); const eta = window.Recovery.etas(st); const fat = F.fatigue();
+    const list = Object.keys(L.sets).filter(m => L.sets[m] >= 0.15).sort((a, b) => L.sets[b] - L.sets[a]).slice(0, 7); const mx = Math.max(0.01, ...list.map(m => L.sets[m]));
+    const hrs = h => (h == null ? '5+ days' : h === 0 ? 'ready' : h < 24 ? '~' + h + ' h' : '~' + Math.round(h / 24 * 10) / 10 + ' days');
+    let h = '<div class="card"><div class="card-h"><h3>Load by muscle</h3><span class="tag ' + (L.detailed ? 'fresh' : '') + '">' + (L.detailed ? 'Detailed' : 'Estimate') + '</span></div><div class="small muted" style="margin-bottom:10px">Scored from ' + esc(L.srcLabel) + (L.detailed ? ' (' + L.n + ' segments)' : '') + '. 1.0 ≈ one hard lifting set.</div>';
+    h += list.map(m => { const f = L.fast[m] || 0, sl = L.slow[m] || 0; return '<button class="cl-row" data-a="muscleInfo" data-m="' + m + '"><span class="ellipsis">' + esc(F.mLabel(m)) + '</span><span class="cl-bar"><i style="width:' + 100 * sl / mx + '%;background:var(--accent)"></i><i style="width:' + 100 * f / mx + '%;background:var(--info)"></i></span><b>' + L.sets[m].toFixed(1) + '</b><span class="tiny muted">' + (100 - (fat[m] || 0)) + '% · ' + hrs(eta[m]) + '</span></button>'; }).join('');
+    h += '<div class="legend" style="margin-top:8px"><span><i style="background:var(--accent)"></i>Muscle repair (days)</span><span><i style="background:var(--info)"></i>Quick fatigue (hours)</span></div><div class="tiny dim" style="margin-top:4px">Right: recovered now · time until 90% recovered, counting all your training.</div></div>';
+    const tot = L.zones.reduce((a, b) => a + b, 0) || 1; const zr = [0, .6, .7, .8, .9].map(z => Math.round(L.rest + z * (L.max - L.rest))); const hrBased = L.src === 'hr' || L.src === 'hrAvg';
+    h += '<div class="card"><div class="card-h"><h3>Time in zones</h3><span class="small muted">' + (hrBased ? 'max HR ' + L.max : 'estimated') + '</span></div>' + L.zones.map((z, i) => '<div class="cl-row z"><span>Z' + (i + 1) + ' <span class="tiny muted">' + ['Easy', 'Steady', 'Tempo', 'Hard', 'Max'][i] + '</span></span><span class="cl-bar"><i style="width:' + 100 * z / tot + '%;background:' + ZC[i] + '"></i></span><b>' + Math.round(z) + 'm</b><span class="tiny muted">' + (hrBased ? (i ? zr[i] + (i < 4 ? '–' + (zr[i + 1] - 1) : '+') : '<' + zr[1]) + ' bpm' : '') + '</span></div>').join('') + (L.up + L.down > 1 && c.seg && c.seg.grade ? '<div class="small muted" style="margin-top:8px">⛰️ ' + Math.round(L.up) + ' min uphill (more glutes and calves) · ' + Math.round(L.down) + ' min downhill (braking adds quad repair time)</div>' : '') + '</div>';
+    const hr = CL.hrSeries(c); if (hr) h += '<div class="card"><div class="card-h"><h3>Heart rate</h3><span class="small muted">avg ' + Math.round(c.hrAvg || hr.reduce((a, x) => a + x[1], 0) / hr.length) + '</span></div>' + F.lineChart(hr, { color: 'var(--hot)' }) + '</div>';
+    h += '<div class="card"><div class="card-h"><h3>How did your muscles feel?</h3></div><div class="seg">' + [['easier', 'Fresher'], ['', 'As expected'], ['harder', 'More beat up']].map(([k, l]) => '<button class="' + ((c.feel || '') === k ? 'on' : '') + '" data-a="cdFeel" data-id="' + c.id + '" data-v="' + k + '">' + l + '</button>').join('') + '</div><div class="tiny dim" style="margin-top:6px">Adjusts this activity\'s muscle load by about 20–25%.</div></div>';
+    return h;
+  }
+  A.cdFeel = d => { const c = S().cardio.find(x => x.id === d.id); if (!c) return; c.feel = d.v || null; if (window.Schedule) window.Schedule.invalidate(); F.save(); F.render(); };
+  A.maxHr = (d, el) => { const v = parseInt(el.value, 10); const p = S().profile; if (v >= 120 && v <= 230) p.hrMax = v; else delete p.hrMax; if (window.Schedule) window.Schedule.invalidate(); F.save(); F.render(); };
+  A.delCardio = d => { if (!confirm('Delete this activity?')) return; const st = S();
+    const gone = st.cardio.find(c => c.id === d.id); if (gone && gone.src !== 'forge' || gone && (gone.sid || gone.hcId)) st.cardioDel = (st.cardioDel || []).filter(x => x.start > Date.now() - 60 * 864e5).concat({ start: gone.start, end: gone.end, hcId: gone.hcId || (String(gone.id).startsWith('hc:') ? gone.id.slice(3) : null) }); // stops the next sync bringing it back
+    if (window.Schedule) window.Schedule.invalidate(); st.cardio = st.cardio.filter(c => c.id !== d.id); F.save(); F.pop(); };
   A.cdSync = async d => {
     const st = S(); const c = st.cardio.find(x => x.id === d.id); if (!c) return; c.synced = c.synced || {};
     try {
@@ -290,10 +329,10 @@
   F.sheets.muscle = sh => {
     const st = S(); const m = sh.m; const fat = F.fatigue(); const rec = 100 - (fat[m] || 0);
     let eta = null;
-    if (rec < 90) for (let hh = 3; hh <= 120; hh += 3) { const f = E.muscleFatigue(st.sessions, Date.now() + hh * 36e5, st.health, st.cardio, st.profile, { load48: F.load48() })[m] || 0; if (100 - f >= 90) { eta = hh; break; } }
+    if (rec < 90) eta = window.Recovery.etas(st)[m];
     const since = Date.now() - 7 * 864e5; const hits = [];
     st.sessions.filter(s => s.date >= since).forEach(s => s.items.forEach(it => { const e = E.ex(it.exId); if (!e) return; const inv = E.involvement(e)[m]; const n = it.sets.filter(x => x.done).length; if (inv && n) hits.push({ t: s.date, name: e.n, sets: n, eff: n * inv }); }));
-    st.cardio.filter(c => c.start >= since).forEach(c => { const v = N.cardioMuscleSets(c, st.profile)[m]; if (v > 0.2) hits.push({ t: c.start, name: N.CARDIO[c.type].label + ' · ' + c.min + ' min', sets: null, eff: v }); });
+    st.cardio.filter(c => c.start >= since).forEach(c => { const v = N.cardioMuscleSets(c, st.profile, st.health)[m]; if (v > 0.2) hits.push({ t: c.start, name: N.CARDIO[c.type].label + ' · ' + c.min + ' min', sets: null, eff: v }); });
     hits.sort((a, b) => b.t - a.t);
     const wk = hits.reduce((a, x) => a + x.eff, 0); const g = (E.GOALS[st.profile.goal] || E.GOALS.general).weekly;
     const subs = Object.keys(window.Muscles.SUB).filter(k => window.Muscles.SUB[k][1] === m).map(k => window.Muscles.SUB[k][0]);

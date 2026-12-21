@@ -116,7 +116,7 @@
   function startTime(d) {
     const now = Date.now(); if (d.when === 'now') return null;
     const [hh, mm] = (d.time || '07:00').split(':').map(Number);
-    const base = E.startOfDay(now) - (d.when === 'yday' ? 864e5 : 0);
+    const base = E.addDays(E.startOfDay(now), d.when === 'yday' ? -1 : 0);
     return Math.min(now - 60e3, base + (hh * 60 + mm) * 60e3);
   }
   const title = d => d.items.length === 1 ? 'Quick · ' + E.ex(d.items[0].exId).n : 'Quick log · ' + d.items.length + ' exercises';
@@ -125,7 +125,7 @@
   A.qSave = async () => {
     const d = QD(); const st = S(); if (!d || !d.items.length) return;
     const dur = d.items.reduce((a, it) => a + it.sets.reduce((b, s) => b + (isTimed(E.ex(it.exId)) ? s.r : s.r * 3.5) + 60, 0), 0) * 1000;
-    const end = startTime(d) != null ? startTime(d) + dur : Date.now(); const start = end - dur;
+    const end = startTime(d) != null ? Math.min(Date.now(), startTime(d) + dur) : Date.now(); const start = end - dur;
     let t = start;
     const items = d.items.map(it => {
       const e = E.ex(it.exId);

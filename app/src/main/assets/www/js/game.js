@@ -39,15 +39,15 @@
     let w = E().startOfWeek(Date.now()); let streak = 0;
     const thisWeek = byWeek[w] || 0;
     if (thisWeek >= target) streak++;
-    w -= 7 * E().DAY;
-    while ((byWeek[w] || 0) >= target) { streak++; w -= 7 * E().DAY; }
+    w = E().addDays(w, -7);
+    while ((byWeek[w] || 0) >= target) { streak++; w = E().addDays(w, -7); }
     return { streak, thisWeek, target };
   }
   function dayStreak(state) {
     const days = new Set(state.sessions.map(s => E().startOfDay(s.date)));
     let d = E().startOfDay(Date.now()); let n = 0;
-    if (!days.has(d)) d -= E().DAY;
-    while (days.has(d)) { n++; d -= E().DAY; }
+    if (!days.has(d)) d = E().addDays(d, -1);
+    while (days.has(d)) { n++; d = E().addDays(d, -1); }
     return n;
   }
 

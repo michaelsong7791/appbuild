@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        bridge.wear.stop()
+        if (!WorkoutService.running) bridge.wear.stop() // keep receiving watch heart rate mid-workout with the screen off
         bridge.rest.foreground = false
         super.onPause()
     }
@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        bridge.wear.stop(); bridge.rest.clear(); WorkoutService.stop(this)
         web.removeJavascriptInterface("ForgeNative")
         web.destroy()
         super.onDestroy()

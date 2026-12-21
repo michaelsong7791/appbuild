@@ -35,7 +35,7 @@
         case 'hc.readRecovery': return ok({ stepsDaily: Array.from({ length: 30 }, (_, k) => [new Date(new Date().setHours(0, 0, 0, 0)).getTime() - (30 - k) * 864e5, 6500 + (k % 5) * 500]), stepsHourly: Array.from({ length: 12 }, (_, k) => [new Date(new Date().setHours(0, 0, 0, 0)).getTime() - 864e5 + (8 + k) * 36e5, 1700]), sleepH: 6.9, restingHr: 54, restingHrBase: 52, hrv: 61, hrvBase: 64, steps: 7421 });
         case 'hc.readHeartRate': return ok({ samples: [] });
         case 'hc.writeWorkout': case 'hc.writeCardio': case 'hc.writeBody': return ok({ ok: true });
-        case 'hc.readSessions': return ok({ sessions: [{ id: 'm1', type: 'run', start: Date.now() - 26 * 3600e3, end: Date.now() - 26 * 3600e3 + 42 * 60e3, distM: 7600, hrAvg: 151, hrMax: 172, kcal: 520, title: 'Morning run' }] });
+        case 'hc.readSessions': return ok({ sessions: [{ id: 'm1', type: 'run', start: Date.now() - 26 * 3600e3, end: Date.now() - 26 * 3600e3 + 42 * 60e3, distM: 7600, hrAvg: 151, hrMax: 172, kcal: 520, title: 'Morning run', hr: Array.from({ length: 168 }, (_, i) => [Date.now() - 26 * 3600e3 + i * 15e3, Math.round(128 + 30 * Math.min(1, i / 40) + 10 * Math.sin(i / 9))]) }].filter(x => !(a.skip || []).includes(x.id)) });
         case 'hc.readBody': return ok({ heightM: 1.78, entries: [{ t: Date.now() - 20 * 864e5, weightKg: 81.2, bf: 21.4 }, { t: Date.now() - 10 * 864e5, weightKg: 80.6, bf: 20.9 }, { t: Date.now() - 2 * 864e5, weightKg: 80.1, bf: 20.6, bmr: 1780 }] });
         case 'strava.streams': { const n = 300, d = [], a = [], t = [], hr = []; for (let i = 0; i < n; i++) { d.push(i * 9200 / n); a.push(40 + 120 * Math.sin(i / n * Math.PI) + 8 * Math.sin(i / 7)); t.push(i * 11); hr.push(140 + Math.round(20 * Math.sin(i / n * Math.PI))); } return ok({ distance: d, altitude: a, time: t, heartrate: hr }); }
         case 'strava.activities': return ok({ activities: [{ id: 99, type: 'cycle', start: Date.now() - 3 * 864e5, elapsed: 3900, moving: 3600, distM: 28500, elevM: 210, hrAvg: 138, watts: 182, kcal: 0, name: 'Han river ride' }, { id: 98, type: 'run', start: Date.now() - 5 * 864e5, elapsed: 3300, moving: 3200, distM: 9200, elevM: 240, hrAvg: 156, name: 'Seoraksan trail run' }] });
@@ -46,6 +46,8 @@
         case 'strava.upload': return new Promise(r => setTimeout(() => r({ ok: true, activityId: 123 }), 900));
         case 'watch.status': return ok({ connected: true, name: 'Galaxy Watch9 (sim)' });
         case 'watch.send': Mock.simWatch(a); return ok({ ok: true });
+        case 'workout.service': Mock.last[method] = a; return ok({});
+        case 'strava.uploadStatus': return ok({ ok: true, activityId: 123 });
         case 'share.backup': { const b = new Blob([a.json], { type: 'application/json' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = 'forge-backup.json'; l.click(); return ok({ ok: true }); }
         case 'backup.status': return ok(JSON.parse(localStorage.getItem('mock.backup') || '{"folder":null,"last":0,"private":[]}'));
         case 'backup.write': { const st = JSON.parse(localStorage.getItem('mock.backup') || '{"folder":null,"last":0,"private":[]}'); const name = 'forge-backup-' + new Date().toISOString().slice(0, 10) + '.json'; st.last = Date.now(); st.lastWhere = 'app,downloads'; st.private = [name].concat(st.private.filter(x => x !== name)).slice(0, 8); localStorage.setItem('mock.backup', JSON.stringify(st)); Mock.backups[name] = a.json; return ok({ ok: true, name, where: ['app', 'downloads'] }); }

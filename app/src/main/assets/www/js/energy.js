@@ -27,7 +27,7 @@
 
   // ---------- Physiology helpers ----------
   const kgOf = p => E().toKg(p.bodyweight || 75, p.units);
-  const hrMax = p => p.hrMax || Math.round(208 - 0.7 * (p.age || 30)); // Tanaka
+  const hrMax = p => p.hrMax || Math.max(Math.round(208 - 0.7 * (p.age || 30)), p.hrMaxObs || 0); // yours → Tanaka formula, raised if a higher rate was recorded
   const hrRest = (p, health) => (health && health.restingHr) || p.hrRest || 62;
 
   /** Latest body entry merged with profile. */
@@ -75,11 +75,11 @@
                          : (-55.0969 + 0.6309 * hr + 0.1988 * kg + 0.2017 * a) / 4.184;
   }
   /** Integrate HR samples ([t,bpm]) into gross kcal; below ~rest+15 bpm Keytel is unreliable → use resting rate. */
-  function hrKcal(samples, p, kg, restRate, health) {
+  function hrKcal(samples, p, kg, restRate, health, maxGap) {
     if (!samples || samples.length < 5) return null;
     const rest = hrRest(p, health); let kcal = 0, covered = 0;
     for (let i = 1; i < samples.length; i++) {
-      const dt = Math.min(60, (samples[i][0] - samples[i - 1][0]) / 1000) / 60; if (dt <= 0) continue;
+      const dt = Math.min(maxGap || 60, (samples[i][0] - samples[i - 1][0]) / 1000) / 60; if (dt <= 0) continue;
       const hr = (samples[i][1] + samples[i - 1][1]) / 2;
       kcal += (hr > rest + 15 ? Math.max(restRate, keytel(hr, p, kg)) : restRate) * dt; covered += dt;
     }
@@ -167,7 +167,7 @@
     const walking = c.type === 'walk' || c.type === 'hike';
     const prof = (c.type === 'run' || c.type === 'run_tread' || walking) && c.profile ? profileKcal(c.profile.d, c.profile.a, kg, walking) : null;
     if (prof && prof.kcal > 0) { active = prof.kcal; method = 'Minetti grade model (' + Math.round(prof.up) + ' m up / ' + Math.round(prof.down) + ' m down)'; }
-    else if (c.hr && c.hr.length > 10) { const hk = hrKcal(c.hr, p, kg, rest, st.health); active = Math.max(0, hk.kcal - rest * hk.minutes); method = 'Heart-rate samples'; }
+    else if (((window.CardioLoad && window.CardioLoad.hrSeries(c)) || c.hr || []).length > 10) { const sr = window.CardioLoad && window.CardioLoad.hrSeries(c); const hk = hrKcal(sr || c.hr, p, kg, rest, st.health, sr ? 900 : 60); active = Math.max(0, hk.kcal - rest * hk.minutes); method = 'Heart-rate samples'; }
     else if (c.hrAvg) { const g = Math.max(rest, keytel(c.hrAvg, p, kg)) * min; active = Math.max(0, 0.7 * g + 0.3 * modelGross - rest * min); method = 'Average HR + ' + m.how; }
     else { active = Math.max(0, modelGross - rest * min); method = m.how; }
     if (c.deviceKcal) { active = c.deviceKcal; method = 'From ' + (c.src === 'strava' ? 'Strava' : 'Samsung Health'); }
@@ -249,5 +249,5 @@
     return { comp: c, bfCat, ffCat, list: out, lbmD };
   }
 
-  window.Energy = { profileKcal, CARDIO, bodyNow, composition, bmr, strengthEnergy, cardioEnergy, cardioLoad, cardioMuscleSets, today, insights, navyBf, hrMax, tierOf, lbmSeries };
+  window.Energy = { profileKcal, CARDIO, bodyNow, composition, bmr, strengthEnergy, cardioEnergy, cardioLoad, cardioMuscleSets, today, insights, navyBf, hrMax, hrRest, tierOf, lbmSeries };
 })();

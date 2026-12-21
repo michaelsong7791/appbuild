@@ -174,7 +174,7 @@ class StravaClient(private val ctx: Context, private val emit: (String, String) 
                 val x = src.getJSONObject(i)
                 if (x.optString("external_id").startsWith("forge-") || x.optString("name").startsWith("Forge ·")) continue
                 val type = when (x.optString("sport_type", x.optString("type"))) {
-                    "Run", "TrailRun" -> "run"; "VirtualRun" -> "run_tread"; "Walk" -> "walk"; "Hike" -> "hike"
+                    "Run" -> if (x.optBoolean("trainer")) "run_tread" else "run"; "TrailRun" -> "run"; "VirtualRun" -> "run_tread"; "Walk" -> "walk"; "Hike" -> "hike"
                     "Ride", "GravelRide", "MountainBikeRide", "EBikeRide" -> "cycle"; "VirtualRide" -> "cycle_indoor"
                     "Swim" -> "swim"; "Rowing", "VirtualRow" -> "row"; "Elliptical" -> "elliptical"; "StairStepper" -> "stairs"
                     "HighIntensityIntervalTraining", "Crossfit" -> "hiit"; "Yoga", "Pilates" -> "yoga"
@@ -188,6 +188,8 @@ class StravaClient(private val ctx: Context, private val emit: (String, String) 
                     .put("distM", x.optDouble("distance", 0.0)).put("name", x.optString("name"))
                 if (x.has("total_elevation_gain")) o.put("elevM", x.optDouble("total_elevation_gain"))
                 if (x.has("average_heartrate")) o.put("hrAvg", x.optDouble("average_heartrate"))
+                if (x.has("max_heartrate")) o.put("hrMax", x.optDouble("max_heartrate"))
+                if (x.has("average_cadence")) o.put("cad", x.optDouble("average_cadence"))
                 if (x.has("average_watts")) o.put("watts", x.optDouble("average_watts"))
                 if (x.has("kilojoules")) o.put("kcal", x.optDouble("kilojoules")) // cycling: kJ of work ≈ kcal burned (~24% efficiency)
                 out.put(o)
@@ -200,7 +202,7 @@ class StravaClient(private val ctx: Context, private val emit: (String, String) 
     suspend fun streams(id: Long): JSONObject {
         val access = token()
         return withContext(Dispatchers.IO) {
-            val c = URL("https://www.strava.com/api/v3/activities/$id/streams?keys=distance,altitude,time,heartrate&key_by_type=true").openConnection() as HttpURLConnection
+            val c = URL("https://www.strava.com/api/v3/activities/$id/streams?keys=distance,altitude,time,heartrate,velocity_smooth,watts,cadence&key_by_type=true").openConnection() as HttpURLConnection
             val text = try {
                 c.setRequestProperty("Authorization", "Bearer $access")
                 c.connectTimeout = 15000; c.readTimeout = 30000
@@ -208,7 +210,7 @@ class StravaClient(private val ctx: Context, private val emit: (String, String) 
                 c.inputStream.bufferedReader().use { it.readText() }
             } finally { c.disconnect() }
             val src = JSONObject(text); val out = JSONObject()
-            for (k in listOf("distance", "altitude", "time", "heartrate")) src.optJSONObject(k)?.optJSONArray("data")?.let { out.put(k, it) }
+            for (k in listOf("distance", "altitude", "time", "heartrate", "velocity_smooth", "watts", "cadence")) src.optJSONObject(k)?.optJSONArray("data")?.let { out.put(k, it) }
             out
         }
     }

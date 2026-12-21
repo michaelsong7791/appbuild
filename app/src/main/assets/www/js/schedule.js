@@ -30,8 +30,8 @@
 
   function compute(st) {
     const p = st.profile, plan = st.plan; if (!p || !plan) return null;
-    const now = Date.now(); const today0 = E().startOfDay(now);
-    const key = [today0, Math.floor(now / (30 * 60e3)), st.sessions.length, (st.cardio || []).length, plan.created, plan.seed, JSON.stringify(p.days), p.perWeek, p.smartSched, p.cardioTarget, p.experience, (st.health || {}).at, ((st.cardio || []).slice(-1)[0] || {}).end, plan.days.map(d => d.items.length).join()].join('|');
+    const now = Date.now(); const today0 = E().startOfDay(now); const dayAt = n => E().addDays(today0, n);
+    const key = [today0, Math.floor(now / (30 * 60e3)), st.sessions.length, (st.cardio || []).length, plan.created, plan.seed, JSON.stringify(p.days), p.perWeek, p.smartSched, p.cardioTarget, p.experience, (st.health || {}).at, (st.cardio || []).slice(-12).map(c => c.id + c.min + (c.rpe || '') + (c.feel || '') + (c.seg ? 's' : '') + (c.hrAvg || '')).join(), (st.sessions.slice(-1)[0] || {}).id, JSON.stringify(p.pain || 0), p.hrMax, p.hrMaxObs, plan.days.map(d => d.items.map(i => i.exId + i.sets).join()).join()].join('|');
     if (cache.key === key) return cache.val;
 
     const avail = new Set(p.days || []);
@@ -48,20 +48,20 @@
       cardioPlan.forEach(t => simCardio.push({ type: preferredCardio(st), start: t, end: t + 35 * 60e3, min: 35, rpe: 5, sim: true }));
       const ld = Object.assign({}, lastDone); let prevIdx = lastIdx; const liftSet = new Set(liftDays);
       const days = [];
-      const remainAvailCount = kk => { let n = 0; const wk1 = E().startOfWeek(today0 + kk * DAY) + 7 * DAY; for (let j = kk; j < 7 && today0 + j * DAY < wk1; j++) if (avail.has(new Date(today0 + j * DAY).getDay())) n++; return n; };
+      const remainAvailCount = kk => { let n = 0; const wk1 = E().addDays(E().startOfWeek(dayAt(kk)), 7); for (let j = kk; j < 7 && dayAt(j) < wk1; j++) if (avail.has(new Date(dayAt(j)).getDay())) n++; return n; };
       for (let k = 0; k < 7; k++) {
-        const d0 = today0 + k * DAY; const dow = new Date(d0).getDay();
+        const d0 = dayAt(k); const dow = new Date(d0).getDay();
         const evalT = k === 0 ? Math.max(now, d0 + 7 * H) : d0 + 17.5 * H;
-        const wk0 = E().startOfWeek(d0); const wk1 = wk0 + 7 * DAY;
-        const doneThisWeek = [...liftSet].filter(t => t >= wk0 && t < wk1 && t < d0 + DAY).length;
-        const entry = { t: d0, dow, k, cardio: cardioPlan.some(t => t >= d0 && t < d0 + DAY), cardioType: preferredCardio(st) };
+        const wk0 = E().startOfWeek(d0); const wk1 = E().addDays(wk0, 7);
+        const doneThisWeek = [...liftSet].filter(t => t >= wk0 && t < wk1 && t < dayAt(k + 1)).length;
+        const entry = { t: d0, dow, k, cardio: cardioPlan.some(t => t >= d0 && t < dayAt(k + 1)), cardioType: preferredCardio(st) };
         if (k === 0 && liftDays.has(today0)) { entry.kind = 'done'; entry.reason = 'Workout done today'; days.push(entry); continue; }
         if (!avail.has(dow)) { entry.kind = 'rest'; entry.reason = 'Not a training day for you'; days.push(entry); continue; }
         // remaining availability this week (including today)
-        let remainAvail = 0; for (let j = k; j < 7 && today0 + j * DAY < wk1; j++) if (avail.has(new Date(today0 + j * DAY).getDay())) remainAvail++;
+        let remainAvail = 0; for (let j = k; j < 7 && dayAt(j) < wk1; j++) if (avail.has(new Date(dayAt(j)).getDay())) remainAvail++;
         const need = perWeek - doneThisWeek;
         if (need <= 0) { entry.kind = 'rest'; entry.reason = 'Weekly target of ' + perWeek + ' already reached'; days.push(entry); continue; }
-        let consec = 0; for (let j = 1; j <= maxConsec; j++) if (liftSet.has(d0 - j * DAY)) consec++; else break;
+        let consec = 0; for (let j = 1; j <= maxConsec; j++) if (liftSet.has(E().addDays(d0, -j))) consec++; else break;
         if (consec >= maxConsec) { entry.kind = 'rest'; entry.reason = consec + ' lifting days in a row — recovery day'; days.push(entry); continue; }
         const l48 = window.Recovery.load48(Object.assign({}, st, { sessions: sim, cardio: simCardio }), evalT);
         // Whole-body readiness gate (today only — sleep/HRV for future days aren't known yet)
@@ -99,11 +99,11 @@
       const cand = days.filter(d => d.kind !== 'done' && !(d.k === 0 && (st.cardio || []).some(c => c.start >= today0)))
         .map(d => { const next = days[d.k + 1]; let s = d.kind === 'rest' ? 10 : 2; if (next && next.kind === 'lift' && legDay(next.idx)) s -= 6; if (d.kind === 'lift' && legDay(d.idx)) s -= 3; return { d, s }; })
         .sort((a, b) => b.s - a.s || a.d.k - b.d.k);
-      const picked = []; const thisWeekEnd = E().startOfWeek(now) + 7 * DAY;
+      const picked = []; const thisWeekEnd = E().addDays(E().startOfWeek(now), 7);
       let needThis = Math.max(0, nC - loggedThisWeek), needNext = nC;
       cand.forEach(({ d }) => { if (picked.some(x => Math.abs(x - d.k) < 1)) return; if (d.t < thisWeekEnd ? needThis-- > 0 : needNext-- > 0) picked.push(d.k); });
       void want;
-      cardioPlan = picked.map(k => today0 + k * DAY + 7.5 * H);
+      cardioPlan = picked.map(k => dayAt(k) + 7.5 * H);
       days = run(cardioPlan);
     }
     const val = { days, perWeek, today: days[0], next: days.find(d => d.kind === 'lift' && d.k > 0) || null, cardioDows: days.filter(d => d.cardio).map(d => d.dow) };
