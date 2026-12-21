@@ -285,6 +285,7 @@
     const xp = G.sessionXp(session, session.prs, session.planned);
     session.xp = xp.total; session.xpLines = xp.lines;
     st.game.xp += xp.total;
+    session.learned = window.Coach ? window.Coach.learnFromSession(st, session) : []; // before it joins the history
     st.sessions.push(session); st.active = null; B.call('rest.clear', {}).catch(() => { });
     G.addMuscleXp(st, session);
     if (F.checkSkills) session.skills = F.checkSkills(st).map(x => x.l.id + ':' + x.i);

@@ -79,7 +79,8 @@
     const pm = profMul(prof); const horizon = now - 9 * DAY;
     const M = E.MUSCLES; const Ff = {}, Fs = {}, src = {};
     Object.keys(M).forEach(m => { Ff[m] = 0; Fs[m] = 0; src[m] = { lift: 0, cardio: 0, walk: 0 }; });
-    const decay = (dtH, m, mul) => Math.exp(-dtH / (M[m].tau * sysMul * pm * (mul || 1)));
+    const own = {}; Object.keys(M).forEach(m => { own[m] = window.Coach ? window.Coach.speed(prof, m) : 1; }); // learned from your check-ins and lifts
+    const decay = (dtH, m, mul) => Math.exp(-dtH / (M[m].tau * sysMul * pm * (mul || 1) * own[m]));
     const fast = dtH => Math.exp(-dtH / FAST_TAU);
     const inv = E.involvement;
 
@@ -139,7 +140,11 @@
 
     const out = {};
     for (const m in Ff) out[m] = Math.round(100 * (1 - Math.exp(-(Ff[m] + Fs[m]) / CAPACITY)));
-    return extra.detail ? { out, src } : out;
+    // You said it's really sore: believe you over the model, fading over the next day or two
+    const sn = prof && prof.soreNow; if (sn && !extra.raw && now >= sn.t) for (const m in sn.m) if (m in out) out[m] = Math.max(out[m], Math.round((sn.m[m] >= 3 ? 45 : 30) * Math.exp(-(now - sn.t) / H / 36)));
+    if (!extra.detail) return out;
+    const slow = {}; for (const m in Fs) slow[m] = 100 * (1 - Math.exp(-Fs[m] / CAPACITY));
+    return { out, src, slow };
   }
 
   /** Systemic load over 48 h: cardio TRIMP + lifting session-RPE (Foster) converted to TRIMP-like units. */

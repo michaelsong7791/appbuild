@@ -95,7 +95,7 @@
     const sc = F.sched(); const plannedT = sc ? new Set(sc.days.filter(d => d.kind === 'lift').map(d => d.t)) : null;
     let h = '<div class="card tight"><div class="card-h" style="margin-bottom:8px"><h3>This week</h3><span class="small muted">' + G.weekStreak(st).thisWeek + ' / ' + F.perWeek() + ' sessions</span></div><div class="weekstrip">';
     for (let i = 0; i < 7; i++) {
-      const t = sow + i * E.DAY; const d = new Date(t); const dow = d.getDay();
+      const t = E.addDays(sow, i); const d = new Date(t); const dow = d.getDay();
       const planned = plannedT ? plannedT.has(t) : st.plan.sched[dow] != null; const isDone = done.has(t); const today = E.startOfDay(Date.now()) === t;
       h += '<div class="wd' + (planned ? ' plan' : '') + (isDone ? ' done' : '') + (today ? ' today' : '') + '">' + F.DOW[dow].slice(0, 1) + '<div class="dot">' + (isDone ? '✓' : d.getDate()) + '</div></div>';
     }
@@ -135,7 +135,7 @@
     const cdToday = F.cardioDows().includes(new Date().getDay()) && !st.cardio.some(c => c.start >= E.startOfDay(Date.now()));
     if (!ad.length && !ins && !cdToday) return '';
     h += '<div class="grid two">';
-    if (cdToday) h += '<div class="card tight row"><div style="font-size:28px">🏃</div><div class="grow"><b>Cardio day</b><div class="small muted">' + (st.profile.goal === 'fatloss' ? '30–45 min, moderate' : '25–40 min easy (zone 2)') + ' — log or import it when done</div></div><button class="btn sm" data-a="logCardio">Log</button></div>';
+    if (cdToday) { const sc = F.sched(); const cs = sc && sc.days[0].session; h += cs ? F.cardioCard(cs) : '<div class="card tight row"><div style="font-size:28px">🏃</div><div class="grow"><b>Cardio day</b><div class="small muted">25–40 min easy — log or import it when done</div></div><button class="btn sm" data-a="logCardio">Log</button></div>'; }
     ad.forEach(({ p, sched }) => { const i = F.addonNext(p); const pr = st.addons[p.id] || {}; const mn = F.scaleSession(p, i, pr.minutes || 0).min; h += '<div class="card tight row" data-k="xr-' + p.id + '"><div style="font-size:28px">' + p.icon + '</div><div class="grow"><b>' + esc(p.name) + '</b>' + (sched ? ' <span class="tag" style="color:' + p.color + '">Today</span>' : '') + '<div class="small muted">Session ' + (i + 1) + '/' + p.sessions.length + ' · ' + esc(p.sessions[i].t) + ' · ~' + mn + ' min</div></div><button class="btn sm primary" data-a="startAddon" data-id="' + p.id + '" data-i="' + i + '">Start</button></div>'; });
     if (ins) h += '<div class="card tight"><div class="row between"><b style="color:var(--' + ({ warm: 'warm', hot: 'hot' }[ins.tone] || 'text') + ')">' + esc(ins.title) + '</b><span class="tag">Body</span></div><div class="small muted" style="margin:4px 0 8px">' + esc(ins.text) + '</div>' + ins.actions.map(a => '<button class="btn sm" style="margin-right:6px" data-a="applyInsight" data-k="' + a.k + '">' + esc(a.label) + '</button>').join('') + '</div>';
     return h + '</div>';
@@ -195,9 +195,9 @@
       const date = new Date(d.t).getDate();
       if (d.kind === 'lift') {
         const day = plan.days[d.idx];
-        h += '<button class="li li-btn" data-a="openDay" data-idx="' + d.idx + '"><div style="width:52px"><div class="num" style="font-size:17px;color:var(--accent-2)">' + lbl + '</div><div class="tiny muted">' + date + '</div></div><div class="grow"><b>' + esc(day.title) + '</b>' + (d.cardio ? ' <span class="tag">+ cardio</span>' : '') + progTags(d.dow) + '<div class="small muted">' + esc(d.reason) + '</div><div class="bar fresh" style="margin-top:6px;height:4px"><i style="width:' + d.recovery + '%"></i></div></div><span class="num" style="font-size:18px;color:' + (d.forced ? 'var(--warm)' : 'var(--fresh)') + '">' + d.recovery + '%</span></button>';
+        h += '<button class="li li-btn" data-a="openDay" data-idx="' + d.idx + '"><div style="width:52px"><div class="num" style="font-size:17px;color:var(--accent-2)">' + lbl + '</div><div class="tiny muted">' + date + '</div></div><div class="grow"><b>' + esc(day.title) + '</b>' + (d.cardio ? ' <span class="tag">+ ' + (d.session ? d.session.icon + ' ' + esc(d.session.name) : 'cardio') + '</span>' : '') + progTags(d.dow) + '<div class="small muted">' + esc(d.reason) + '</div><div class="bar fresh" style="margin-top:6px;height:4px"><i style="width:' + d.recovery + '%"></i></div></div><span class="num" style="font-size:18px;color:' + (d.forced ? 'var(--warm)' : 'var(--fresh)') + '">' + d.recovery + '%</span></button>';
       } else {
-        h += '<div class="li" style="opacity:' + (d.kind === 'done' ? 1 : .7) + '"><div style="width:52px"><div class="num" style="font-size:17px;color:var(--dim)">' + lbl + '</div><div class="tiny muted">' + date + '</div></div><div class="grow"><b style="color:var(--muted)">' + (d.kind === 'done' ? '✓ Done' : d.cardio ? '🏃 Cardio day' : 'Rest') + '</b>' + (d.kind !== 'done' ? progTags(d.dow) : '') + '<div class="small muted">' + esc(d.reason || '') + (d.cardio && d.kind !== 'done' ? ' · suggested ' + ({ run: 'run', cycle: 'ride', swim: 'swim', row: 'row' }[d.cardioType] || 'cardio') : '') + '</div></div></div>';
+        h += '<div class="li" style="opacity:' + (d.kind === 'done' ? 1 : .7) + '"><div style="width:52px"><div class="num" style="font-size:17px;color:var(--dim)">' + lbl + '</div><div class="tiny muted">' + date + '</div></div><div class="grow"><b style="color:var(--muted)">' + (d.kind === 'done' ? '✓ Done' : d.cardio ? (d.session ? d.session.icon + ' ' + esc(d.session.name) + ' · ' + d.session.min + ' min' : '🏃 Cardio day') : 'Rest') + '</b>' + (d.kind !== 'done' ? progTags(d.dow) : '') + '<div class="small muted">' + esc(d.reason || '') + (d.cardio && d.kind !== 'done' ? ' · suggested ' + ({ run: 'run', cycle: 'ride', swim: 'swim', row: 'row' }[d.cardioType] || 'cardio') : '') + '</div></div></div>';
       }
     });
     h += '</div><div class="tiny dim" style="margin-top:8px">Re-planned automatically after every workout, run, ride or sync — based on projected recovery of each muscle from all your training, sleep and HRV. Sessions per week: ' + sc.perWeek + ' from your ' + st.profile.days.length + ' available days.</div></div>';
@@ -338,6 +338,7 @@
     h += '</div></div>';
     if (F.backupCard) h += F.backupCard();
     if (F.painCard) h += F.painCard();
+    if (F.speedCard) h += F.speedCard();
     h += '<div class="card"><div class="card-h"><h3>Your data</h3></div><div class="row wrap"><button class="btn" data-a="exportData">' + I.download + 'Export backup</button><label class="btn ghost">' + I.upload + 'Import<input type="file" accept="application/json,.json" style="display:none" data-ch="importData"></label><button class="btn danger" data-a="resetAll">Reset</button></div><p class="tiny dim" style="margin:10px 0 0">Everything stays on your phone. Exercise demos: Free Exercise DB (public domain).</p></div></div></div>';
     return h + '</div>';
   };

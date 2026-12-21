@@ -112,7 +112,7 @@
   // TODAY: deload + pain banners
   // =====================================================================
   F.todayExtras = () => {
-    const st = S(); let h = '';
+    const st = S(); let h = F.coachToday ? F.coachToday() : '';
     if (F.deloadActive()) {
       const dd = st.deload; const day = Math.min(7, Math.floor((Date.now() - dd.start) / DAY) + 1);
       h += '<div class="card tight row" style="background:color-mix(in oklab,var(--info) 12%,var(--surface))"><div style="font-size:28px">🌊</div><div class="grow"><b>Deload week · day ' + day + ' of 7</b><div class="small muted">~10% lighter, about 40% fewer sets. Recover, keep the habit — strength comes back stronger.</div></div><button class="btn sm ghost" data-a="deloadEnd">End early</button></div>';
