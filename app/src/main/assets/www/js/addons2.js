@@ -7,6 +7,8 @@
     'One-Arm_Kettlebell_Swings': ['Stand with feet a little wider than your hips, the kettlebell slightly in front of you.', 'Push your hips back with a flat back and hike the bell between your legs with one hand.', 'Snap your hips forward so the bell floats to chest height; the arm only guides it.', 'Let it fall, push your hips back again and repeat. Switch hands halfway through the set.'],
   };
   (window.EXDB || []).forEach(e => { if (INS[e.id] && !(e.ins || []).length) e.ins = INS[e.id]; });
+  // no demo of their own: show the closest matching movement
+  (window.EXDB || []).forEach(e => { if (['Kettlebell_Halo', 'Kettlebell_Halo_With_Overhead_Extension', 'Kettlebell_Overhead_Triceps_Extension'].includes(e.id)) e.img = 'Standing_Dumbbell_Triceps_Extension'; });
   const S = (t, ...items) => ({ t, items });
   const ladder = (names, rows) => rows.map((r, i) => S(names[i] || 'Session ' + (i + 1), ...r));
   window.ADDONS.push(
@@ -98,7 +100,7 @@
       id: 'kettlebell', cat: 'Gear finishers', name: 'Kettlebell Conditioning', icon: '🔔', color: '#ff4a4a', min: 20, level: 'Intermediate', suggest: [3, 6],
       desc: 'Swings, cleans, squats and get-ups with one kettlebell: strength and heart rate together. Learn the swing light first.',
       sessions: [
-        S('Hinge & squat', ['One-Arm_Kettlebell_Swings', 4, 12, 'r', 45], ['Goblet_Squat', 3, 12, 'r', 45], ['Kettlebell_Halo', 2, 10, 'r', 30]),
+        S('Hinge & squat', ['One-Arm_Kettlebell_Swings', 4, 12, 'r', 45], ['Goblet_Squat', 3, 12, 'r', 45], ['Kettlebell_Pass_Between_The_Legs', 2, 20, 'r', 30]),
         S('Press & row', ['One-Arm_Kettlebell_Row', 3, 10, 'r', 45], ['One-Arm_Kettlebell_Push_Press', 3, 8, 'r', 45], ['Kettlebell_Pass_Between_The_Legs', 3, 20, 'r', 30]),
         S('Clean', ['One-Arm_Kettlebell_Clean', 4, 8, 'r', 45], ['Goblet_Squat', 3, 15, 'r', 45], ['One-Arm_Kettlebell_Swings', 3, 15, 'r', 45]),
         S('Get-up', ['Kettlebell_Turkish_Get-Up_Lunge_style', 4, 2, 'r', 60], ['Kettlebell_Windmill', 3, 6, 'r', 45], ['One-Arm_Kettlebell_Swings', 4, 12, 'r', 45]),

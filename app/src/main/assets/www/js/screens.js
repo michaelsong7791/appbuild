@@ -242,8 +242,18 @@
   };
 
   // ---------- Sheets ----------
+  /** The plan or workout can change while a sheet is open (rotation, sync, finishing on the watch): is its target still there? */
+  const alive = sh => {
+    const st = S(); if (!sh) return false; const plan = () => st.plan.days[sh.d] && st.plan.days[sh.d].items[sh.i];
+    if (sh.t === 'editItem') return !!plan();
+    if (sh.t === 'swap') return sh.mode === 'plan' ? !!plan() : !!(st.active && st.active.items[sh.i]);
+    if (sh.t === 'rateSet') return !!(st.active && st.active.items[sh.i] && st.active.items[sh.i].sets[sh.j]);
+    if (sh.t === 'wkList' || sh.t === 'finish') return !!st.active;
+    return true;
+  };
   V.sheet = sh => {
     const st = S();
+    if (!alive(sh)) { setTimeout(() => { if (F.UI.sheet === sh) { F.UI.sheet = null; F.render(); } }, 0); return '<div class="small muted">That’s no longer there.</div>'; }
     if (F.sheets && F.sheets[sh.t]) return F.sheets[sh.t](sh);
     if (sh.t === 'startOther') {
       return '<h2 style="margin-bottom:12px">Choose a workout</h2>' + st.plan.days.map((d, i) => '<button class="opt" data-a="start" data-idx="' + i + '"><div class="oi">' + I.play.replace('<svg', '<svg width="20" height="20" style="color:var(--accent)"') + '</div><div class="grow"><b>' + esc(d.title) + '</b><span>' + d.items.length + ' exercises · ~' + F.dayMinutes(d) + ' min · ' + esc(F.musclesTxt(F.dayMuscles(d))) + '</span></div></button>').join('') + recommendFresh();
@@ -296,7 +306,7 @@
   let pickT = null;
   A.pickQ = (d, el) => { F.UI.sheet.q = el.value; clearTimeout(pickT); pickT = setTimeout(() => { const st = S(); const q = el.value.toLowerCase(); let list = E.all().filter(e => E.hasEquip(e, st.profile.equipment) && (!q || e.n.toLowerCase().includes(q) || e.pm.some(m => F.mLabel(m).toLowerCase().includes(q)))); list.sort((a, b) => b.t - a.t || a.n.localeCompare(b.n)); const box = document.getElementById('pick-list'); if (box) box.innerHTML = pickRows(list.slice(0, 60)); }, 180); };
   A.swapSearch = () => { const sh = F.UI.sheet; F.sheet(Object.assign({}, sh, { t: 'pick', replace: true })); };
-  A.doSwap = d => applySwap(F.UI.sheet, d.id);
+  A.doSwap = d => alive(F.UI.sheet) && applySwap(F.UI.sheet, d.id);
   function applySwap(sh, id) {
     const st = S();
     if (sh.mode === 'plan') { st.plan.days[sh.d].items[sh.i].exId = id; }
@@ -311,7 +321,7 @@
     else { const sug = E.suggest(st.sessions, Object.assign({ exId: e.id }, sc), F.u(), st); st.active.items.push({ exId: e.id, repMin: sc.repMin, repMax: sc.repMax, rest: sc.rest, note: sug.note, calib: !!sug.calib, e1rm: sug.e1rm || null, sets: Array.from({ length: sc.sets }, () => ({ w: sug.w, r: sug.r, done: false })) }); st.active.cur = st.active.items.length - 1; F.syncWatch(); }
     F.save(); F.UI.sheet = null; F.render();
   };
-  A.itemStep = d => { const sh = F.UI.sheet; const it = S().plan.days[sh.d].items[sh.i]; const lim = { sets: [1, 10], repMin: [1, 50], repMax: [1, 50], rest: [15, 600] }[d.k]; it[d.k] = Math.max(lim[0], Math.min(lim[1], it[d.k] + (+d.s))); if (it.repMax < it.repMin) { if (d.k === 'repMin') it.repMax = it.repMin; else it.repMin = it.repMax; } F.save(); F.render(); };
+  A.itemStep = d => { const sh = F.UI.sheet; if (!alive(sh)) return; const it = S().plan.days[sh.d].items[sh.i]; const lim = { sets: [1, 10], repMin: [1, 50], repMax: [1, 50], rest: [15, 600] }[d.k]; it[d.k] = Math.max(lim[0], Math.min(lim[1], it[d.k] + (+d.s))); if (it.repMax < it.repMin) { if (d.k === 'repMin') it.repMax = it.repMin; else it.repMin = it.repMax; } F.save(); F.render(); };
   A.doAddToDay = d => { const st = S(); const e = E.ex(d.id); const sc = e.f === 'stat' ? { sets: 3, repMin: 30, repMax: 60, rest: 60 } : E.scheme(st.profile.goal, st.profile.experience, e.mech === 'c', st.profile.preserve, st.profile.repStyle); st.plan.days[+d.idx].items.push(Object.assign({ exId: e.id, m: e.pm[0] }, sc)); F.save(); F.UI.sheet = null; F.toast('Added to ' + st.plan.days[+d.idx].title); F.render(); };
   A.openStravaApi = () => window.Bridge.call('app.openUrl', { url: 'https://www.strava.com/settings/api' }).catch(() => { });
   A.stravaSave = async () => {
