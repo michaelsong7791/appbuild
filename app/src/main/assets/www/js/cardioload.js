@@ -41,7 +41,7 @@
   const rpeI = r => clamp(0.13 + 0.09 * r, 0.15, 1.05);
 
   /** %VO2 reserve from oxygen cost; capacity estimated from HRmax/HRrest (Uth 2004). */
-  function vo2I(vo2, p, rest) { const max = clamp(15.3 * N.hrMax(p) / rest, 28, 62); return clamp((vo2 - 3.5) / (max - 3.5), 0.1, 1.15); }
+  function vo2I(vo2, p, rest, health) { const max = health && health.vo2max ? clamp(health.vo2max, 20, 80) : clamp(15.3 * N.hrMax(p) / rest, 28, 62); return clamp((vo2 - 3.5) / (max - 3.5), 0.1, 1.15); }
   function footVo2(mps, g, type) { const v = mps * 60; const walk = type === 'walk' || type === 'hike' || mps < 2; const gg = clamp(g || 0, -0.4, 0.4); return Math.max(0.5, (walk ? cWalk : cRun)(gg)) * v / 20.9 + 3.5; }
   function wattsVo2(w, kg, type) { return type === 'row' ? ((4 * w + 350) / 60) / 5 * 1000 / kg : 10.8 * w / kg + 7; }
   const rowWatts = c => c.watts || (c.distKm && c.min ? 2.8 / Math.pow(c.min * 60 / (c.distKm * 1000), 3) : null); // Concept2 pace → watts
@@ -74,6 +74,14 @@
     if (out.length < 3) return null;
     const n = out.length; return { v: 1, s: out, hr: has.hr > n * 0.5, pace: has.v > n * 0.5, grade: has.g > n * 0.3, power: has.w > n * 0.5 };
   }
+  /** Samsung Health / Health Connect series ([t, value] each, different clocks) put on one 5-second clock. */
+  function fromMulti(x) {
+    const A = { heartrate: x.hr, velocity_smooth: x.spd, watts: x.pow, cadence: x.cad }; const ks = Object.keys(A).filter(k => A[k] && A[k].length >= 10); if (!ks.length) return null;
+    if (ks.length === 1 && ks[0] === 'heartrate') return fromSamples(x.hr, x.start);
+    const n = Math.floor((x.end - x.start) / 5000) + 1; if (n < 10) return null; const o = { time: Array.from({ length: n }, (_, i) => i * 5) };
+    ks.forEach(k => { const s = A[k]; let j = 0; o[k] = o.time.map(t => { const T = x.start + t * 1000; while (j < s.length - 1 && s[j + 1][0] <= T) j++; return Math.abs(s[j][0] - T) <= 30e3 ? s[j][1] : null; }); });
+    return segments(o);
+  }
   const fromSamples = (hr, start) => (hr && hr.length >= 10 ? segments({ time: hr.map(x => Math.max(0, (x[0] - start) / 1000)), heartrate: hr.map(x => x[1]) }) : null);
   /** HR samples [t,bpm] rebuilt from segments (for calories and charts). */
   function hrSeries(c) { if (!c.seg || !c.seg.hr) return null; let t = c.start; const o = []; c.seg.s.forEach(x => { t += x[0] * 1000; if (x[1]) o.push([t, x[1]]); }); return o; }
@@ -92,7 +100,7 @@
       if (src) {
         const tot = sg.s.reduce((a, x) => a + x[0], 0) / 60; const k = tot > 0 ? min / tot : 1; let last = avgI || 0.5;
         const list = sg.s.map(x => {
-          let I = src === 'hr' ? (x[1] ? hrI(x[1]) : last) : src === 'power' ? vo2I(wattsVo2(x[4], kg, c.type), p, rest) : vo2I(footVo2(x[2], x[3], c.type), p, rest);
+          let I = src === 'hr' ? (x[1] ? hrI(x[1]) : last) : src === 'power' ? vo2I(wattsVo2(x[4], kg, c.type), p, rest, health) : vo2I(footVo2(x[2], x[3], c.type), p, rest, health);
           last = I; return { dt: x[0] / 60 * k, I, v: x[2], g: x[3] || gAvg, cad: x[5] };
         });
         if (src !== 'hr' && avgI) { const m = list.reduce((a, x) => a + x.I * x.dt, 0) / min; if (m > 0) list.forEach(x => { x.I = clamp(x.I * avgI / m, 0.1, 1.12); }); }
@@ -103,8 +111,8 @@
     const mps = c.distKm ? c.distKm * 1000 / (min * 60) : null; const w = row ? rowWatts(c) : c.watts;
     let I, src;
     if (avgI) { I = avgI; src = 'hrAvg'; }
-    else if (w && (cyc || row)) { I = vo2I(wattsVo2(w, kg, c.type), p, rest); src = 'powerAvg'; }
-    else if (foot && mps) { const pi = vo2I(footVo2(mps, gAvg, c.type), p, rest); I = c.rpe ? (pi + rpeI(c.rpe)) / 2 : pi; src = 'paceAvg'; }
+    else if (w && (cyc || row)) { I = vo2I(wattsVo2(w, kg, c.type), p, rest, health); src = 'powerAvg'; }
+    else if (foot && mps) { const pi = vo2I(footVo2(mps, gAvg, c.type), p, rest, health); I = c.rpe ? (pi + rpeI(c.rpe)) / 2 : pi; src = 'paceAvg'; }
     else { I = c.rpe ? rpeI(c.rpe) : 0.58; src = 'rpe'; }
     // hills known only as total climb: assume half the distance goes up and half comes down
     const hg = c.elevM && c.distKm && foot && c.grade == null ? Math.min(0.2, 2 * c.elevM / (c.distKm * 1000)) : 0;
@@ -117,7 +125,7 @@
   const cache = new WeakMap();
   function analyse(c, p, health) {
     p = p || {}; health = health === undefined ? (window.F && window.F.S && window.F.S().health) : health;
-    const key = [c.type, c.min, c.rpe, c.hrAvg, c.hrMax, c.watts, c.distKm, c.elevM, c.grade, c.style, c.feel, c.seg ? c.seg.s.length : 0, (c.hr || []).length, N.hrMax(p), N.hrRest(p, health), p.bodyweight, p.units].join('|');
+    const key = [c.type, c.min, c.rpe, c.hrAvg, c.hrMax, c.watts, c.distKm, c.elevM, c.grade, c.style, c.feel, c.seg ? c.seg.s.length : 0, (c.hr || []).length, N.hrMax(p), N.hrRest(p, health), (health || {}).vo2max, p.bodyweight, p.units].join('|');
     const hit = cache.get(c); if (hit && hit.key === key) return hit.val;
     const T = SPORT[c.type] || SPORT.other; const { list, src, rest, max } = intensityList(c, p, health); const foot = FOOT.includes(c.type);
     const fast = {}, slow = {}, zones = [0, 0, 0, 0, 0]; let el = 0, Isum = 0, trimp = 0, up = 0, down = 0;
@@ -150,5 +158,5 @@
   N.cardioMuscleSets = (c, p, health) => analyse(c, p, health).sets;
   const oldLoad = N.cardioLoad;
   N.cardioLoad = (c, p, health) => { const a = analyse(c, p, health); return a.src === 'hr' || a.src === 'hrAvg' ? a.trimp : a.src === 'rpe' ? oldLoad(c, p, health) : a.trimp; };
-  window.CardioLoad = { analyse, segments, fromSamples, hrSeries, peakHr, SPORT };
+  window.CardioLoad = { analyse, segments, fromSamples, fromMulti, hrSeries, peakHr, SPORT };
 })();

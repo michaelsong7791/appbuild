@@ -11,8 +11,8 @@ android {
         applicationId = "app.forgefit"
         minSdk = 28
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.12.0"
+        versionCode = 20
+        versionName = "1.13.0"
     }
 
     signingConfigs {

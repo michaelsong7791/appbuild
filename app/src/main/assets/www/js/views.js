@@ -111,6 +111,7 @@
     const msg = rd.score >= 80 ? 'Primed — good day to push.' : rd.score >= 65 ? 'Solid. Train as planned.' : rd.score >= 50 ? 'A bit run down. Consider adaptive mode.' : 'Low — prioritise recovery.';
     let h = '<div class="card"><div class="card-h"><h3>Readiness</h3><button class="icon-btn sm" data-a="refreshHealth">' + I.refresh + '</button></div><div class="readiness"><div class="gauge">' + F.ring(rd.score / 100, 84, 8, col) + '<div class="v">' + rd.score + '</div></div><div class="grow"><div style="font-weight:600;margin-bottom:4px">' + msg + '</div>';
     rd.parts.forEach(p => { h += '<div class="kv"><span>' + p.k + '</span><span style="color:' + (p.good ? 'var(--text)' : 'var(--warm)') + '">' + p.v + '</span></div>'; });
+    if (F.signalsLink) h += F.signalsLink();
     if (!rd.parts.length) h += '<div class="small muted">No sleep or heart data yet — wear your watch overnight.</div>';
     return h + '</div></div></div>';
   }

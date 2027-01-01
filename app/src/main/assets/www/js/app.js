@@ -204,6 +204,7 @@
     if (!force && S.health && Date.now() - (S.health.at || 0) < 5 * 60e3) return;
     try {
       const h = await B.call('hc.readRecovery', {});
+      if (window.Signals) await window.Signals.refresh(S, h);
       S.health = Object.assign({}, h, { at: Date.now() }); save(); render();
     } catch (e) { console.warn('health', e); }
   };

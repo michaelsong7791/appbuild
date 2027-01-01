@@ -137,6 +137,7 @@
     const pair = E.implCount(ne) === 2; const nunit = F.repUnit(nx.exId, nx);
     let h = '<div class="rest"><div class="rest-in">';
     h += '<div class="row" style="justify-content:center;gap:18px;align-items:center"><button class="btn" data-a="addRest" data-s="-15">−15s</button><div class="rest-ring"><svg width="210" height="210"><circle cx="105" cy="105" r="96" fill="none" stroke="var(--surface3)" stroke-width="9"/><circle id="rest-ring" cx="105" cy="105" r="96" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - Math.max(0, left) / (a.rest.total * 1000))) + '" style="transform:rotate(-90deg);transform-origin:center"/></svg><div class="t"><span class="tiny muted" style="letter-spacing:.2em;font-weight:700">REST</span><b id="rest-t">' + F.clock(left) + '</b></div></div><button class="btn" data-a="addRest" data-s="30">+30s</button></div>';
+    h += '<div class="small muted" id="rest-hr" style="text-align:center;min-height:18px">' + (F.liveHrNow() && window.Signals ? esc(window.Signals.restText(a, F.liveHrNow(), S())) : '') + '</div>';
     // rate the set just done
     if (ps && pe && F.repUnit(pit.exId, pit) !== 'sec' && pe.eq !== 'stretch') {
       const calib = pit.calib && f.j === 0 && !ps.calibrated; const cur = ps.rpe ? 10 - ps.rpe : null;
@@ -180,6 +181,8 @@
     if (s.xpLines) h += '<div class="card"><div class="card-h"><h3>XP earned</h3></div>' + s.xpLines.map(l => '<div class="xpline"><span>' + esc(l.k) + '</span><b>+' + l.v + '</b></div>').join('') + ((s.quests || []).length ? '<div class="xpline"><span>Quest complete</span><b>✓</b></div>' : '') + '</div>';
     h += F.energyCard(s.energy || window.Energy.strengthEnergy(s, st));
     if ((s.hr || []).length > 5) h += '<div class="card"><div class="card-h"><h3>Heart rate</h3><span class="small muted">avg ' + x.hrAvg + ' · max ' + x.hrMax + (s.hrSource === 'health' ? ' · from Samsung Health' : '') + '</span></div>' + F.lineChart(s.hr.map(p => [p[0], p[1]]), { color: 'var(--hot)' }) + '</div>';
+    if (F.setHrCard) h += F.setHrCard(s);
+    if ((s.ladder || []).length) h += '<div class="card"><div class="card-h"><h3>Next time</h3></div>' + s.ladder.map(x => '<div class="small" style="margin-bottom:4px">' + esc(x) + '</div>').join('') + '</div>';
     const ssub = F.itemsSub(s.items, true);
     h += '</div><div class="col" style="gap:var(--gap)"><div class="card"><div class="card-h"><h3>Muscles worked</h3><span class="small muted">share of session work</span></div>' + F.detailMap(ssub) + F.muscleBreakdown(F.subList(ssub).filter(x => x.pct >= 2), { noRole: 1 }) + '</div>';
     h += '<div class="card"><div class="card-h"><h3>Exercises</h3></div>' + s.items.map(it => { const e = E.ex(it.exId); return '<button class="exrow" data-a="ex" data-id="' + it.exId + '"><img class="thumb" style="width:44px;height:44px" src="' + E.img(it.exId, 0) + '"><div class="grow"><div class="nm ellipsis">' + esc(e ? e.n : it.exId) + '</div><div class="sub">' + it.sets.map(z => F.setTxt(z) + (z.rpe ? '@' + z.rpe : '')).join('  ') + '</div></div></button>'; }).join('') + '</div>';

@@ -20,4 +20,4 @@ class ForgeWatchApp : Application() {
     }
 }
 
-object BuildConfigLite { const val VERSION = "1.0.1" }
+object BuildConfigLite { const val VERSION = "1.1.0" }

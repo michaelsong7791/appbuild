@@ -71,6 +71,8 @@ class Bridge(private val act: MainActivity) {
         "hc.requestPermissions" -> health.requestPermissions()
         "hc.readRecovery" -> health.readRecovery()
         "hc.readHeartRate" -> health.readHeartRate(a.getLong("start"), a.getLong("end"))
+        "hc.readNights" -> health.readNights(a.getLong("since"))
+        "hc.readDayHr" -> health.readDayHr(a.getLong("since"))
         "hc.writeWorkout" -> health.writeWorkout(a)
         "hc.readSessions" -> health.readSessions(a.getLong("since"), a.optJSONArray("skip")?.let { j -> (0 until j.length()).map { j.getString(it) }.toSet() } ?: emptySet())
         "hc.writeCardio" -> health.writeCardio(a)

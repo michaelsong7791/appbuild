@@ -91,6 +91,7 @@
     extra = extra || {};
     if (!health && !extra.load48) return { score: 75, parts: [] };
     health = health || {};
+    if (health.sig && health.sig.ok && window.Signals) return window.Signals.readiness(health, extra);
     let score = health.sleepH == null && health.restingHr == null ? 78 : 85; const parts = [];
     if (extra.load48) {
       const pen = Math.min(18, Math.max(0, (extra.load48 - 60) / 12));

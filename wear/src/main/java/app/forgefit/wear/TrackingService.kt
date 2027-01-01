@@ -67,6 +67,11 @@ class TrackingService : Service(), SensorEventListener, MessageClient.OnMessageR
     private var firstCrossMs = 0L
     private var lastHrSent = 0L
     private var restBuzzed = false
+    // readings that couldn't reach the phone (out of range): kept and sent once it is back
+    private val unsent = ArrayDeque<Pair<Long, Int>>()
+    private var goodSeen = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val restTick = object : Runnable { override fun run() { tick(); main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,12 +84,14 @@ class TrackingService : Service(), SensorEventListener, MessageClient.OnMessageR
         sm.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         runCatching { messages.addListener(this) }
+        main.postDelayed(restTick, 1000)   // rest-over buzz works with the screen off too
         send(JSONObject().put("type", "hello"))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onDestroy() {
+        main.removeCallbacks(restTick)
         runCatching { sm.unregisterListener(this) }
         runCatching { messages.removeListener(this) }
         scope.cancel()
@@ -136,6 +143,22 @@ class TrackingService : Service(), SensorEventListener, MessageClient.OnMessageR
         }
     }
 
+    private fun sendHr(t: Long, bpm: Int) {
+        scope.launch {
+            val ok = try {
+                val target = phoneNode ?: Wearable.getNodeClient(this@TrackingService).connectedNodes.await().firstOrNull()?.id?.also { phoneNode = it }
+                if (target == null) false
+                else { messages.sendMessage(target, PATH_EVT, JSONObject().put("type", "hr").put("bpm", bpm).put("t", t).toString().toByteArray(Charsets.UTF_8)).await(); true }
+            } catch (_: Exception) { phoneNode = null; false }
+            if (!ok) { synchronized(unsent) { unsent.addLast(t to bpm); while (unsent.size > 2400) unsent.removeFirst() }; return@launch }
+            val batch = synchronized(unsent) { List(minOf(300, unsent.size)) { unsent.removeFirst() } }
+            if (batch.isEmpty()) return@launch
+            val s = org.json.JSONArray(); batch.sortedBy { it.first }.forEach { s.put(org.json.JSONArray().put(it.first).put(it.second)) }
+            try { messages.sendMessage(phoneNode ?: throw IllegalStateException(), PATH_EVT, JSONObject().put("type", "hrb").put("s", s).toString().toByteArray(Charsets.UTF_8)).await() }
+            catch (_: Exception) { synchronized(unsent) { batch.asReversed().forEach { unsent.addFirst(it) } } }
+        }
+    }
+
     fun setDone() {
         send(JSONObject().put("type", "setDone").put("reps", WatchState.reps))
         buzz(60)
@@ -161,10 +184,13 @@ class TrackingService : Service(), SensorEventListener, MessageClient.OnMessageR
         when (e.sensor.type) {
             Sensor.TYPE_HEART_RATE -> {
                 val bpm = e.values[0].toInt()
-                if (bpm in 30..240) {
+                // Skip readings taken while the sensor says it has lost the skin; "unreliable" ones only once good ones have been seen.
+                if (e.accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_LOW) goodSeen = true
+                val poor = e.accuracy == SensorManager.SENSOR_STATUS_NO_CONTACT || (goodSeen && e.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE)
+                if (bpm in 30..240 && !poor) {
                     WatchState.hr = bpm; WatchState.notifyChanged()
                     val now = System.currentTimeMillis()
-                    if (now - lastHrSent >= 2000) { lastHrSent = now; send(JSONObject().put("type", "hr").put("bpm", bpm).put("t", now)) }
+                    if (now - lastHrSent >= 2000) { lastHrSent = now; sendHr(now, bpm) }
                 }
             }
             Sensor.TYPE_GRAVITY -> { g[0] = e.values[0]; g[1] = e.values[1]; g[2] = e.values[2] }

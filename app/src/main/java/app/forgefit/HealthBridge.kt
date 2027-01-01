@@ -17,6 +17,12 @@ import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.CyclingPedalingCadenceRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.PowerRecord
+import androidx.health.connect.client.records.RespiratoryRateRecord
+import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
@@ -50,6 +56,11 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
         HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
         HealthPermission.getReadPermission(SleepSessionRecord::class),
         HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(OxygenSaturationRecord::class),
+        HealthPermission.getReadPermission(RespiratoryRateRecord::class),
+        HealthPermission.getReadPermission(Vo2MaxRecord::class),
+        HealthPermission.getReadPermission(SpeedRecord::class),
+        HealthPermission.getReadPermission(PowerRecord::class),
         HealthPermission.getReadPermission(ExerciseSessionRecord::class),
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
@@ -148,7 +159,7 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
         // Resting HR
         val rhr = read(RestingHeartRateRecord::class, now.minus(14, ChronoUnit.DAYS), now).sortedBy { it.time }
         if (rhr.isNotEmpty() && rhr.last().time.isAfter(now.minus(3, ChronoUnit.DAYS))) {
-            o.put("restingHr", rhr.last().beatsPerMinute.toDouble())
+            o.put("restingHr", rhr.last().beatsPerMinute.toDouble()).put("rhrReal", true)
             if (rhr.size >= 3) o.put("restingHrBase", rhr.dropLast(1).map { it.beatsPerMinute }.average())
         } else {
             // Fallback: estimate resting HR from the lowest sustained HR overnight
@@ -197,6 +208,55 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
         }
         return o
     }
+
+    /** Each sleep session since [since]: minutes per stage, 5-minute heart rate, overnight SpO2 / breathing rate / HRV. */
+    suspend fun readNights(since: Long): JSONObject {
+        requireAvailable()
+        val now = Instant.now(); val from = Instant.ofEpochMilli(since)
+        val sleeps = read(SleepSessionRecord::class, from, now)
+        val spo2 = read(OxygenSaturationRecord::class, from, now)
+        val resp = read(RespiratoryRateRecord::class, from, now)
+        val hrv = read(HeartRateVariabilityRmssdRecord::class, from, now)
+        val arr = JSONArray()
+        for (s in sleeps) {
+            if (!s.endTime.isAfter(s.startTime)) continue
+            val o = JSONObject().put("start", s.startTime.toEpochMilli()).put("end", s.endTime.toEpochMilli())
+            if (s.stages.isNotEmpty()) {
+                val mins = HashMap<String, Double>()
+                for (g in s.stages) {
+                    val k = when (g.stage) {
+                        SleepSessionRecord.STAGE_TYPE_DEEP -> "deep"
+                        SleepSessionRecord.STAGE_TYPE_REM -> "rem"
+                        SleepSessionRecord.STAGE_TYPE_LIGHT -> "light"
+                        SleepSessionRecord.STAGE_TYPE_SLEEPING -> "asleep"
+                        else -> "awake"
+                    }
+                    mins[k] = (mins[k] ?: 0.0) + Duration.between(g.startTime, g.endTime).seconds / 60.0
+                }
+                val st = JSONObject(); mins.forEach { (k, v) -> st.put(k, v) }; o.put("stages", st)
+            }
+            o.put("hr", hrBins(s.startTime, s.endTime))
+            fun within(t: Instant) = !t.isBefore(s.startTime) && !t.isAfter(s.endTime)
+            spo2.filter { within(it.time) }.map { it.percentage.value }.filter { it > 50 }.takeIf { it.isNotEmpty() }?.let { o.put("spo2", it.average()) }
+            resp.filter { within(it.time) }.map { it.rate }.filter { it > 4 }.takeIf { it.isNotEmpty() }?.let { o.put("resp", it.average()) }
+            hrv.filter { within(it.time) }.map { it.heartRateVariabilityMillis }.takeIf { it.isNotEmpty() }?.let { o.put("hrv", it.average()) }
+            arr.put(o)
+        }
+        val res = JSONObject().put("nights", arr)
+        read(Vo2MaxRecord::class, now.minus(60, ChronoUnit.DAYS), now).maxByOrNull { it.time }?.let { res.put("vo2max", it.vo2MillilitersPerMinuteKilogram) }
+        return res
+    }
+
+    /** Average heart rate per 5 minutes, [[t, bpm], …]; empty slots are left out. */
+    private suspend fun hrBins(from: Instant, to: Instant): JSONArray {
+        val out = JSONArray()
+        runCatching {
+            client.aggregateGroupByDuration(AggregateGroupByDurationRequest(setOf(HeartRateRecord.BPM_AVG), TimeRangeFilter.between(from, to), Duration.ofMinutes(5)))
+                .forEach { b -> b.result[HeartRateRecord.BPM_AVG]?.let { out.put(JSONArray().put(b.startTime.toEpochMilli()).put(it)) } }
+        }
+        return out
+    }
+    suspend fun readDayHr(since: Long): JSONObject { requireAvailable(); return JSONObject().put("bins", hrBins(Instant.ofEpochMilli(since), Instant.now())) }
 
     suspend fun readHeartRate(start: Long, end: Long): JSONObject {
         requireAvailable()
@@ -341,9 +401,20 @@ class HealthBridge(private val ctx: android.content.Context, private val act: Ma
                 for (s in samples) { val t = s.time.toEpochMilli(); if (t < from || t > to || t - last < 10_000) continue; hr.put(JSONArray().put(t).put(s.beatsPerMinute)); last = t }
                 if (hr.length() >= 10) o.put("hr", hr)
             }
+            // Speed, power and pedalling cadence when the watch recorded them
+            runCatching { thin(read(SpeedRecord::class, r.startTime, r.endTime).flatMap { x -> x.samples.map { it.time.toEpochMilli() to it.speed.inMetersPerSecond } })?.let { o.put("spd", it) } }
+            runCatching { thin(read(PowerRecord::class, r.startTime, r.endTime).flatMap { x -> x.samples.map { it.time.toEpochMilli() to it.power.inWatts } })?.let { o.put("pow", it) } }
+            if (type.startsWith("cycle")) runCatching { thin(read(CyclingPedalingCadenceRecord::class, r.startTime, r.endTime).flatMap { x -> x.samples.map { it.time.toEpochMilli() to it.revolutionsPerMinute } })?.let { o.put("cad", it) } }
             arr.put(o)
         }
         return JSONObject().put("sessions", arr)
+    }
+
+    /** At most one sample per 10 s, as [[t, value], …]; null when there are too few to use. */
+    private fun thin(v: List<Pair<Long, Double>>): JSONArray? {
+        val out = JSONArray(); var last = 0L
+        for ((t, x) in v.sortedBy { it.first }) { if (t - last < 10_000 || x.isNaN()) continue; out.put(JSONArray().put(t).put(Math.round(x * 100) / 100.0)); last = t }
+        return if (out.length() >= 10) out else null
     }
 
     /** Write a cardio/other session logged in Forge. */

@@ -68,6 +68,7 @@
   function cardioFromDraft(d) {
     const now = Date.now(); const min = Math.max(1, +d.min || 1);
     let end = d.when === 'now' ? now : d.when === 'today' ? Math.min(now, Math.max(E.startOfDay(now) + 60 * 60e3, now - 3 * 3600e3)) : E.startOfDay(now) - 6 * 3600e3;
+    if (d.endAt) end = Math.max(d.startAt + min * 60e3, d.endAt); // from a spotted effort: keep the real time
     return { id: 'c' + now.toString(36), type: d.type, start: end - min * 60e3, end, min, distKm: d.distKm || null, elevM: d.elevM || null, grade: d.type === 'run_tread' && d.incline ? d.incline / 100 : null, hrAvg: +d.hrAvg || null, watts: +d.watts || null, rpe: d.rpe, style: d.style || null, src: 'forge' };
   }
   A.cdSet = d => { F.UI.cdDraft[d.k] = d.num ? +d.v : d.v; F.render(); };
@@ -85,7 +86,7 @@
 
   /** Import from Samsung Health (Health Connect) and Strava. The same activity seen by both is merged, not duplicated. */
   const CL = window.CardioLoad;
-  const hcToCardio = x => ({ id: 'hc:' + x.id, hcId: x.id, type: x.type, start: x.start, end: x.end, min: Math.round((x.end - x.start) / 60000), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, deviceKcal: x.kcal || null, title: x.title, src: 'hc', seg: CL.fromSamples(x.hr, x.start) || undefined });
+  const hcToCardio = x => ({ id: 'hc:' + x.id, hcId: x.id, type: x.type, start: x.start, end: x.end, min: Math.round((x.end - x.start) / 60000), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, deviceKcal: x.kcal || null, title: x.title, src: 'hc', seg: CL.fromMulti(x) || undefined });
   const stravaToCardio = x => ({ id: 'strava:' + x.id, sid: x.id, type: x.type, start: x.start, end: x.start + x.elapsed * 1000, min: Math.round(x.moving / 60) || Math.round(x.elapsed / 60), distKm: x.distM ? x.distM / 1000 : null, elevM: x.elevM || null, hrAvg: x.hrAvg || null, hrMax: x.hrMax || null, watts: x.watts || null, cad: x.cad || null, deviceKcal: x.type.startsWith('cycle') ? (x.kcal || null) : null, title: x.name, src: 'strava' });
 
   const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / Math.max(60e3, Math.min(a1 - a0, b1 - b0));
@@ -152,6 +153,7 @@
       await F.mergeInbox();
       if (st.settings.hcGranted) await F.refreshHealth(true);
       await F.importCardio(!force);
+      if (st.settings.hcGranted && F.fillSignals) await F.fillSignals();
       await F.importBody(!force);
       F.UI.lastSync = Date.now(); st.settings.lastSync = Date.now(); F.save();
     } finally { syncing = false; F.UI.syncing = false; F.render(); }

@@ -8,10 +8,10 @@
 
   const CATS = [
     ['all', 'All'], ['Yoga', '🧘 Yoga'], ['Pilates', '🩰 Pilates'], ['Mobility', '🤸 Mobility'], ['Core', '🧱 Core'],
-    ['Calisthenics', '💪 Calisthenics'], ['Bodyweight', '🏠 Bodyweight'], ['Plyometrics', '⚡ Plyo & agility'], ['HIIT', '⏱️ HIIT'], ['Bands', '🎗️ Bands'], ['Cardio', '🫀 Low-impact'],
+    ['Calisthenics', '💪 Calisthenics'], ['Bodyweight', '🏠 Bodyweight'], ['Plyometrics', '⚡ Plyo & agility'], ['HIIT', '⏱️ HIIT'], ['Bands', '🎗️ Bands'], ['Cardio', '🫀 Low-impact'], ['Sport', '🏃 Sport'], ['Joint care', '🛡️ Joint care'], ['Challenge', '🏆 Challenges'], ['Gear finishers', '🏋️ Gear finishers'], ['Recovery', '🧻 Recovery'],
   ];
   const DURS = [10, 15, 20, 30, 45, 60];
-  const CALM = ['Yoga', 'Mobility', 'Pilates'];
+  const CALM = ['Yoga', 'Mobility', 'Pilates', 'Recovery'];
 
   F.progCfg = id => { const st = S(); st.addons[id] = st.addons[id] || { done: [] }; const c = st.addons[id]; if (!Array.isArray(c.days)) c.days = []; return c; };
   const cfgRO = id => S().addons[id] || { done: [], days: [] };
@@ -27,13 +27,13 @@
   function pool(p, idx, have) {
     const out = []; const seen = new Set(have);
     const order = p.sessions.map((_, k) => k).filter(k => k !== idx).sort((a, b) => Math.abs(a - idx) - Math.abs(b - idx));
-    order.forEach(k => p.sessions[k].items.forEach(it => { if (!seen.has(it[0])) { seen.add(it[0]); out.push(it.slice()); } }));
+    order.forEach(k => (p.resolve ? p.resolve(k) : p.sessions[k].items).forEach(it => { if (!seen.has(it[0])) { seen.add(it[0]); out.push(it.slice()); } }));
     return out;
   }
 
   // Scale one program session to a target duration (minutes). Returns { items, min, changes[] }.
   F.scaleSession = (p, idx, minutes) => {
-    const base = p.sessions[idx].items.map(it => it.slice());
+    const base = (p.resolve ? p.resolve(idx) : p.sessions[idx].items).map(it => it.slice());
     const iv = !!p.interval;
     if (!minutes) return { items: base, min: F.estMin(base, iv), changes: [] };
     let items = base.map(it => it.slice());
@@ -94,8 +94,8 @@
 
   // ---------- Export types ----------
   const progOf = s => s.addon && byId(s.addon.prog);
-  F.addonHcType = s => { const p = progOf(s); if (!p) return s.addon ? 'calisthenics' : 'strength'; return { Yoga: 'yoga', Pilates: 'pilates', Mobility: 'stretching', HIIT: 'hiit', Plyometrics: 'hiit', Cardio: 'hiit', Bands: 'strength', Core: 'calisthenics', Calisthenics: 'calisthenics', Bodyweight: 'calisthenics' }[p.cat] || (p.id === 'bootcamp' ? 'bootcamp' : 'calisthenics'); };
-  F.addonStravaType = s => { const p = progOf(s); if (!p) return 'WeightTraining'; return { Yoga: 'Yoga', Pilates: 'Pilates', Mobility: 'Yoga', HIIT: 'HighIntensityIntervalTraining', Plyometrics: 'HighIntensityIntervalTraining', Cardio: 'Workout' }[p.cat] || 'WeightTraining'; };
+  F.addonHcType = s => { const p = progOf(s); if (!p) return s.addon ? 'calisthenics' : 'strength'; return { Yoga: 'yoga', Pilates: 'pilates', Mobility: 'stretching', HIIT: 'hiit', Plyometrics: 'hiit', Cardio: 'hiit', Recovery: 'stretching', 'Gear finishers': 'strength', Bands: 'strength', Core: 'calisthenics', Calisthenics: 'calisthenics', Bodyweight: 'calisthenics' }[p.cat] || (p.id === 'bootcamp' ? 'bootcamp' : 'calisthenics'); };
+  F.addonStravaType = s => { const p = progOf(s); if (!p) return 'WeightTraining'; return { Yoga: 'Yoga', Pilates: 'Pilates', Mobility: 'Yoga', HIIT: 'HighIntensityIntervalTraining', Plyometrics: 'HighIntensityIntervalTraining', Cardio: 'Workout', Recovery: 'Yoga' }[p.cat] || 'WeightTraining'; };
 
   // ---------- Scheduling ----------
   const doneToday = id => { const c = cfgRO(id); return c.last && c.last >= E.startOfDay(Date.now()); };
@@ -133,6 +133,8 @@
     h += '<div class="card"><div class="card-h"><h3>Workout length</h3><span class="small muted">' + (mins ? mins + ' min' : 'Default ~' + p.min + ' min') + '</span></div><div class="chips wrap"><button class="chip ' + (!mins ? 'on' : '') + '" data-a="progMin" data-id="' + p.id + '" data-m="0">Default</button>' + DURS.map(m => '<button class="chip ' + (mins === m ? 'on' : '') + '" data-a="progMin" data-id="' + p.id + '" data-m="' + m + '">' + m + ' min</button>').join('') + '</div><div class="tiny dim" style="margin-top:8px">Every session is re-sized to fit: sets and moves are trimmed for short slots, or extra rounds and moves from the rest of the program are added for longer ones' + (CALM.includes(p.cat) ? '' : ' (plus a warm-up and cool-down from 30 min)') + '.</div></div>';
     // Schedule
     h += '<div class="card"><div class="card-h"><h3>Schedule</h3><span class="small muted">' + (days.length ? days.length + '× / week' : 'Any day') + '</span></div><div class="chips wrap">' + F.DOW_ORDER.map(d => '<button class="chip ' + (days.includes(d) ? 'on' : '') + '" data-a="progDay" data-id="' + p.id + '" data-d="' + d + '">' + F.DOW[d] + '</button>').join('') + '</div><div class="tiny dim" style="margin-top:8px">Scheduled days show the next session on your Today screen and in the 7-day plan. The program carries on from wherever you left off, so a missed day never breaks it.</div></div>';
+    if (p.suggest && !days.length) h += '<button class="btn block" data-a="progSuggest" data-id="' + p.id + '">📅 Use suggested days: ' + p.suggest.map(d => F.DOW[d]).join(', ') + '</button>';
+    if (p.extra) h += p.extra();
     // Sessions
     h += '<div class="card tight" style="padding-top:2px;padding-bottom:2px">' + p.sessions.map((s, i) => {
       const done = pr.done.includes(i); const isNext = i === nx; const sc = F.scaleSession(p, i, mins);
@@ -144,6 +146,7 @@
   F.screens.addon = addonScreen;
   A.progMin = d => { const c = F.progCfg(d.id); c.minutes = +d.m || null; F.save(); F.render(); };
   A.progDay = d => { const c = F.progCfg(d.id); const k = +d.d; c.days = c.days.includes(k) ? c.days.filter(x => x !== k) : c.days.concat(k); F.save(); if (window.Schedule && window.Schedule.invalidate) window.Schedule.invalidate(); F.render(); };
+  A.progSuggest = d => { const p = byId(d.id); F.progCfg(d.id).days = p.suggest.slice(); F.save(); if (window.Schedule) window.Schedule.invalidate(); F.render(); };
   A.progPeek = d => F.sheet({ t: 'progPeek', id: d.id, i: +d.i });
   F.sheets = F.sheets || {};
   F.sheets.progPeek = d => {
@@ -157,7 +160,7 @@
     const st = S(); const p = byId(d.id); const i = +d.i; const s = p.sessions[i];
     if (st.active) { F.toast('Finish your current workout first'); return; }
     const pr = cfgRO(p.id); const sc = F.scaleSession(p, i, pr.minutes || 0);
-    const day = { title: p.name + ' · ' + s.t, items: sc.items.map(it => ({ exId: it[0], sets: it[1], repMin: it[2], repMax: it[2], unit: it[3] === 's' ? 'sec' : 'reps', rest: it[4], alias: it[5] || null })) };
+    const day = { title: p.name + ' · ' + s.t, items: sc.items.map(it => ({ exId: it[0], sets: it[1], repMin: it[6] || it[2], repMax: it[2], unit: it[3] === 's' ? 'sec' : 'reps', rest: it[4], alias: it[5] || null })) };
     st.active = F.buildSession(day, { addon: { prog: p.id, idx: i } });
     if (p.interval) { st.active.interval = true; st.active.items.forEach(it => { if (it.unit === 'sec') it.note = 'Interval — ' + it.repMax + ' s work / ' + it.rest + ' s rest. Tap ✓ once; timers then run automatically.'; }); }
     F.UI.sheet = null; F.save(true); F.UI.stack = [{ t: 'workout' }]; F.render(); F.resumeWorkout(); B.vibrate(60);

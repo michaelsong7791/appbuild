@@ -247,6 +247,10 @@
       liveHr = msg.bpm; liveHrAt = Date.now();
       if (a && (msg.t || Date.now()) - lastHrSave >= 2000) { a.hr.push([msg.t || Date.now(), msg.bpm]); lastHrSave = msg.t || Date.now(); if (a.hr.length % 15 === 0) F.save(); }
       const h = document.getElementById('wk-hr'); if (h) { h.classList.remove('off'); const v = h.querySelector('.v'); if (v) v.textContent = msg.bpm; }
+      const rh = document.getElementById('rest-hr'); if (rh && window.Signals) rh.textContent = window.Signals.restText(a, msg.bpm, S());
+    } else if (msg.type === 'hrb' && msg.s) { // readings the watch stored while it couldn't reach the phone
+      const st = S(); const last = st.sessions[st.sessions.length - 1]; const from = msg.s[0] && msg.s[0][0]; const tgt = a && from >= a.date - 5000 ? a : last && from >= last.date - 5000 && from <= last.end + 5000 ? last : null;
+      if (tgt) { tgt.hr = window.Signals.mergeHr(tgt.hr, msg.s.filter(x => x[0] >= tgt.date - 5000 && (!tgt.end || x[0] <= tgt.end + 90e3))); window.Signals.attachSets(tgt); if (tgt !== a) { tgt.hrSource = 'watch'; tgt.energy = window.Energy.strengthEnergy(tgt, st); } F.save(); }
     } else if (msg.type === 'rep' && a && !a.rest) {
       { const ci = a.items[a.cur]; if (ci && F.repUnit(ci.exId, ci) === 'sec') return; } // timed holds: motion isn't reps
       a.watch.reps = msg.n; if (msg.dur) a.watch.tempo.push(msg.dur); if (msg.peak) a.watch.peaks.push(msg.peak);
@@ -280,7 +284,7 @@
     if (!session.items.length) { st.active = null; F.save(true); F.UI.stack = []; F.UI.sheet = null; F.render(); F.syncWatch(); F.toast('No sets logged — workout discarded'); return; }
     session.prs = E.detectPRs(st.sessions, session);
     session.energy = window.Energy.strengthEnergy(session, st);
-    if (a.addon) { const pr = st.addons[a.addon.prog] = st.addons[a.addon.prog] || { done: [] }; if (!pr.done.includes(a.addon.idx)) pr.done.push(a.addon.idx); pr.last = Date.now(); }
+    if (a.addon) { const pr = st.addons[a.addon.prog] = st.addons[a.addon.prog] || { done: [] }; if (!pr.done.includes(a.addon.idx)) pr.done.push(a.addon.idx); pr.last = Date.now(); const ap = (window.ADDONS || []).find(x => x.id === a.addon.prog); if (ap && ap.adapt) session.ladder = ap.adapt(session); }
     const before = G.levelOf(st.game.xp).level;
     const xp = G.sessionXp(session, session.prs, session.planned);
     session.xp = xp.total; session.xpLines = xp.lines;
